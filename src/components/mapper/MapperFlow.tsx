@@ -15,7 +15,9 @@ import type { askAssistantV1, AssistantV1Proposal, fetchLiveToken } from '../../
 import type { LiveMeasure, startLive } from '../../services/geminiLive';
 import type { RampType, ToiletAccessible } from '../../shared/index';
 import { CATEGORIES } from '../../shared/index';
+import type { AddressGuess, LatLng } from '../../services/placeAddress';
 import {
+  ADDRESS_MAX,
   submitMapperPlace,
   type SubmitMapperPlaceInput,
   type SubmitMapperPlaceResult,
@@ -75,6 +77,8 @@ interface MapperFlowProps {
   liveStart?: typeof startLive;
   /** Отложенная отправка; подменяется в тестах. */
   outbox?: Pick<MapperOutbox, 'add'>;
+  /** Предполагаемый адрес по точке; подменяется в тестах. */
+  guessAddress?: (point: LatLng) => Promise<AddressGuess | null>;
   onClose: () => void;
   onSaved: (entries: DayEntry[]) => void;
   onOpenDay: () => void;
@@ -83,6 +87,12 @@ interface MapperFlowProps {
 
 /** Помощник волонтёров: один на всё приложение. */
 const DEFAULT_EYES = cloudEyes();
+
+/** Адрес по точке считается из файла плиток; модуль подгружается, когда точка поставлена. */
+const guessOwnAddress = (point: LatLng) => import('../../services/placeAddress').then((m) => m.guessAddress(point));
+
+/** Пока человек двигает пин, адрес не пересчитываем на каждое движение. */
+const ADDRESS_PAUSE_MS = 350;
 
 /** Сколько фото несёт карточка: вход и до четырёх дополнительных (слово Алхаса 30.11). */
 const MAX_PHOTOS = 5;
@@ -202,6 +212,7 @@ export function MapperFlow({
   liveToken,
   liveStart,
   outbox,
+  guessAddress = guessOwnAddress,
   onClose,
   onSaved,
   onOpenDay,
@@ -215,6 +226,11 @@ export function MapperFlow({
   // Замечание о входе, которое не ложится в поля: «справа труба у порога».
   const [entranceNote, setEntranceNote] = useState('');
   const [entranceNoteAi, setEntranceNoteAi] = useState(false);
+  // Адрес: карта предлагает его по точке, пока человек не написал свой.
+  const [address, setAddress] = useState('');
+  const [addressByMap, setAddressByMap] = useState(false);
+  // Адрес написал человек или назвал помощнику: карта его больше не трогает.
+  const addressOwn = useRef(false);
   const [photos, setPhotos] = useState<ShotPhoto[]>([]);
   // Какое фото открыто на весь экран; null — просмотр закрыт.
   const [viewing, setViewing] = useState<number | null>(null);
@@ -243,6 +259,7 @@ export function MapperFlow({
   const [noteLost, setNoteLost] = useState(false);
   // И с дополнительными фото: сколько из снятых не легло в карточку.
   const [photosLost, setPhotosLost] = useState(0);
+  const [addressLost, setAddressLost] = useState(false);
   const cameraRef = useRef<HTMLInputElement | null>(null);
   const galleryRef = useRef<HTMLInputElement | null>(null);
   const toiletRef = useRef<HTMLInputElement | null>(null);
@@ -272,6 +289,25 @@ export function MapperFlow({
   useEffect(() => {
     factsRef.current = facts;
   }, [facts]);
+
+  // Точка поставлена или пин сдвинут: карта предлагает адрес этого места.
+  useEffect(() => {
+    if (!point || addressOwn.current) return;
+    let alive = true;
+    const timer = setTimeout(() => {
+      guessAddress(point)
+        .then((guess) => {
+          if (!alive || addressOwn.current) return;
+          setAddress(guess?.text.slice(0, ADDRESS_MAX) ?? '');
+          setAddressByMap(!!guess);
+        })
+        .catch(() => undefined);
+    }, ADDRESS_PAUSE_MS);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [point, guessAddress]);
 
   const suggestion = useMemo(() => suggestStatus(facts), [facts]);
   // Цвет метки идёт за данными входа, пока человек не выбрал сам.
@@ -350,6 +386,13 @@ export function MapperFlow({
       setEntranceNoteAi(false);
     }
 
+    const said = text('address')?.trim();
+    if (said) {
+      addressOwn.current = true;
+      setAddress(said.slice(0, ADDRESS_MAX));
+      setAddressByMap(false);
+    }
+
     const yesNo = (key: string) => (patch[key] === 'yes' || patch[key] === 'no' ? (patch[key] as 'yes' | 'no') : null);
     const comfort: Partial<Amenities> = {};
     const toilet = yesNo('toilet');
@@ -393,6 +436,7 @@ export function MapperFlow({
   const form = useMemo(() => {
     const shown: Record<string, string | number> = {};
     if (facts.name.trim()) shown.name = facts.name.trim();
+    if (address.trim()) shown.address = address.trim();
     if (facts.category) shown.category = facts.category;
     if (facts.subtype) shown.subtype = facts.subtype;
     if (facts.steps != null) shown.steps = facts.steps;
@@ -407,7 +451,7 @@ export function MapperFlow({
     if (amenities.accessibleParking !== 'unknown') shown.accessible_parking = amenities.accessibleParking;
     if (amenities.elevator !== 'unknown') shown.elevator = amenities.elevator;
     return shown;
-  }, [facts, chosen, amenities]);
+  }, [facts, chosen, amenities, address]);
 
   /** Помощник читает фото входа: ставит факты в пустые поля и говорит, что увидел. */
   const readEntrance = (file: File) => {
@@ -629,6 +673,7 @@ export function MapperFlow({
         accessibleParking: amenities.accessibleParking,
         elevator: amenities.elevator,
         entranceNote: entranceNote.trim() || null,
+        address: address.trim() || null,
         extraPhotos: extraBlobs,
       };
       // Без сети запрос провисел бы до таймаута: сразу идём в отложенные.
@@ -637,6 +682,7 @@ export function MapperFlow({
       const wanted = amenities.toilet === 'yes' ? toiletPhotos.length : 0;
       setToiletLost(wanted > 0 && (result?.toiletPhotosSaved ?? wanted) < wanted);
       setNoteLost(!!input.entranceNote && result?.entranceNoteSaved === false);
+      setAddressLost(!!input.address && result?.addressSaved === false);
       const wantedExtra = photos.length - 1;
       const extraSaved = Math.min(wantedExtra, result?.extraPhotosSaved ?? wantedExtra);
       setPhotosLost(wantedExtra - extraSaved);
@@ -676,6 +722,7 @@ export function MapperFlow({
   const choosing = !facts.category || catOpen;
   // Что сервер не взял: говорим одной строкой после отправки.
   const lost = [
+    addressLost && 'адрес',
     photosLost > 0 && (photosLost === 1 ? 'дополнительное фото' : `дополнительные фото (${photosLost})`),
     toiletLost && 'фото туалета',
     noteLost && 'замечание о входе',
@@ -783,6 +830,24 @@ export function MapperFlow({
               placeholder={facts.subtype || 'Как называется место'}
               value={facts.name}
               onChange={(e) => set({ name: e.target.value })}
+            />
+
+            <label className="nf-label" htmlFor="nf-address">
+              Адрес {addressByMap && <em className="nf-tag is-ai">по карте</em>}
+            </label>
+            <input
+              id="nf-address"
+              className="nf-input"
+              placeholder="Город, улица, дом"
+              autoComplete="off"
+              maxLength={ADDRESS_MAX}
+              value={address}
+              onChange={(e) => {
+                // Стёр адрес целиком: карта снова предложит свой, когда сдвинется пин.
+                addressOwn.current = e.target.value.trim() !== '';
+                setAddressByMap(false);
+                setAddress(e.target.value);
+              }}
             />
           </section>
 

@@ -1,6 +1,7 @@
 import { ArrowLeft, Award, ChevronRight, ClipboardCheck, CloudOff, Sparkles, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { BUILD_LABEL } from '../../buildInfo';
 import { karmaLevelFor, karmaNext } from '../../shared/index';
 import { getMapperOutbox, type MapperOutbox, type OutboxItem } from '../../services/mapper-outbox';
 import {
@@ -320,6 +321,7 @@ export function MapperDay({
             </button>
           </>
         )}
+        <p className="cab-build">Сборка {BUILD_LABEL}</p>
       </div>
     </div>,
     document.body,

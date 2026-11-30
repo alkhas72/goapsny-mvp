@@ -6,11 +6,20 @@ import { SubmitPlaceError } from '../../services/submit-place';
 import type { SubmitMapperPlaceInput, SubmitMapperPlaceResult } from '../../services/submit-mapper-place';
 import type { askAssistantV1, AssistantV1Response, fetchLiveToken } from '../../services/assistantApi';
 import type { LiveHandlers, startLive } from '../../services/geminiLive';
+import type { AddressGuess, LatLng } from '../../services/placeAddress';
 import { MapperFlow } from './MapperFlow';
 import type { AssistantEyes } from './eyes';
 
+// Карта подменена кнопкой: нажатие двигает пин, как если бы его перетащили.
 vi.mock('../map/MapLibreMap', () => ({
-  MapLibreMap: () => <div data-testid="map" />,
+  MapLibreMap: ({ dragMode }: { dragMode?: { onChange: (lat: number, lng: number) => void } }) => (
+    <button type="button" data-testid="map" onClick={() => dragMode?.onChange(43.2964, 40.2582)} />
+  ),
+}));
+
+// Адрес по точке без подмены читал бы файл плиток по сети.
+vi.mock('../../services/placeAddress', () => ({
+  guessAddress: vi.fn().mockResolvedValue(null),
 }));
 
 vi.mock('../../utils/location', () => ({
@@ -707,6 +716,136 @@ const said = (say: string, proposals: AssistantV1Response['proposals'] = [], not
   proposals,
   notes,
   next: null,
+});
+
+describe('MapperFlow: адрес', () => {
+  afterEach(() => {
+    cleanup();
+    window.localStorage.clear();
+  });
+
+  const guess = (text: string): AddressGuess => ({ text, locality: text.split(', ')[0], street: null, house: null });
+  const address = () => screen.getByLabelText(/Адрес/) as HTMLInputElement;
+
+  function setupAddress(
+    found: (point: LatLng) => Promise<AddressGuess | null>,
+    submit = vi.fn().mockResolvedValue({ placeId: 'p1', storagePath: 'p1/facade.jpg', place: {}, addressSaved: true }),
+    ask?: typeof askAssistantV1,
+  ) {
+    render(
+      <MapperFlow
+        theme="light"
+        getCenter={() => ({ lat: 43, lng: 41 })}
+        eyes={eyes}
+        submit={submit}
+        ask={ask}
+        guessAddress={found}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+        onOpenDay={vi.fn()}
+        onAnother={vi.fn()}
+      />,
+    );
+    return { submit };
+  }
+
+  it('поле стоит под названием, карта предлагает адрес по точке с пометкой', async () => {
+    const user = userEvent.setup();
+    const found = vi.fn(async () => guess('Сухум, улица Лакоба, 22'));
+    const { submit } = setupAddress(found);
+
+    await walkToData(user);
+    await waitFor(() => expect(address().value).toBe('Сухум, улица Лакоба, 22'));
+    expect(found).toHaveBeenCalledWith({ lat: 43.0033, lng: 41.0237 });
+    expect(screen.getByText('по карте')).toBeTruthy();
+    // Адрес стоит в той же карточке, сразу после названия.
+    const card = screen.getByRole('region', { name: 'Что это' });
+    const labels = Array.from(card.querySelectorAll('label')).map((label) => label.textContent?.trim());
+    expect(labels).toEqual(['Название', 'Адрес по карте']);
+
+    await user.click(screen.getByRole('button', { name: /Всё верно, отправить/ }));
+    await screen.findByText(/на проверке/);
+    expect(submit.mock.calls[0][0]).toMatchObject({ address: 'Сухум, улица Лакоба, 22' });
+    expect(screen.queryByText(/Не сохранилось/)).toBeNull();
+  });
+
+  it('человек написал свой адрес: пометка снята, пин его больше не меняет', async () => {
+    const user = userEvent.setup();
+    const found = vi.fn(async (point: LatLng) => guess(point.lat > 43.2 ? 'Гагра, улица Демерджипа' : 'Сухум, улица Гулиа'));
+    const { submit } = setupAddress(found);
+
+    await walkToData(user);
+    await waitFor(() => expect(address().value).toBe('Сухум, улица Гулиа'));
+    await user.clear(address());
+    await user.type(address(), 'Сухум, Лакоба 22, вход со двора');
+    expect(screen.queryByText('по карте')).toBeNull();
+
+    await user.click(screen.getByTestId('map'));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(address().value).toBe('Сухум, Лакоба 22, вход со двора');
+
+    await user.click(screen.getByRole('button', { name: /Всё верно, отправить/ }));
+    await screen.findByText(/на проверке/);
+    expect(submit.mock.calls[0][0]).toMatchObject({ address: 'Сухум, Лакоба 22, вход со двора', lat: 43.2964, lng: 40.2582 });
+  });
+
+  it('пин сдвинут: предложенный адрес пересчитан; стёртый адрес карта предложит снова', async () => {
+    const user = userEvent.setup();
+    const found = vi.fn(async (point: LatLng) => guess(point.lat > 43.2 ? 'Гагра, улица Демерджипа' : 'Сухум, улица Гулиа'));
+    setupAddress(found);
+
+    await walkToData(user);
+    await waitFor(() => expect(address().value).toBe('Сухум, улица Гулиа'));
+    await user.click(screen.getByTestId('map'));
+    await waitFor(() => expect(address().value).toBe('Гагра, улица Демерджипа'));
+    expect(screen.getByText('по карте')).toBeTruthy();
+
+    await user.clear(address());
+    found.mockImplementation(async () => guess('Гагра, проспект Ардзинба'));
+    await user.click(screen.getByTestId('map'));
+    await waitFor(() => expect(address().value).toBe('Гагра, проспект Ардзинба'));
+  });
+
+  it('карта адреса не знает: поле пустое, отправке это не мешает', async () => {
+    const user = userEvent.setup();
+    const { submit } = setupAddress(vi.fn(async () => null));
+
+    await walkToData(user);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(address().value).toBe('');
+    expect(screen.queryByText('по карте')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /Всё верно, отправить/ }));
+    await screen.findByText(/на проверке/);
+    expect(submit.mock.calls[0][0]).toMatchObject({ address: null });
+  });
+
+  it('адрес, названный помощнику словами, встаёт в поле без пометки', async () => {
+    const user = userEvent.setup();
+    const ask = vi
+      .fn<typeof askAssistantV1>()
+      .mockResolvedValue(said('Записал адрес.', [fill('address', 'Сухум, проспект Леона, 9')]));
+    setupAddress(vi.fn(async () => guess('Сухум, улица Гулиа')), undefined, ask);
+
+    await walkToData(user);
+    await waitFor(() => expect(address().value).toBe('Сухум, улица Гулиа'));
+    await user.type(screen.getByLabelText('Помощник'), 'адрес проспект Леона 9{Enter}');
+    await waitFor(() => expect(address().value).toBe('Сухум, проспект Леона, 9'));
+    expect(screen.queryByText('по карте')).toBeNull();
+    // Помощник видит адрес в анкете и не спрашивает его заново.
+    expect(ask.mock.calls[0][0].form).toMatchObject({ address: 'Сухум, улица Гулиа' });
+  });
+
+  it('адрес сервер не взял: об этом сказано на экране', async () => {
+    const user = userEvent.setup();
+    const submit = vi.fn().mockResolvedValue({ placeId: 'p1', storagePath: 'p1/facade.jpg', place: {}, addressSaved: false });
+    setupAddress(vi.fn(async () => guess('Сухум, улица Гулиа')), submit);
+
+    await walkToData(user);
+    await waitFor(() => expect(address().value).toBe('Сухум, улица Гулиа'));
+    await user.click(screen.getByRole('button', { name: /Всё верно, отправить/ }));
+    await screen.findByText(/на проверке/);
+    expect(screen.getByText('Не сохранилось: адрес. Карточка ушла без этого.')).toBeTruthy();
+  });
 });
 
 /** Экран с подменённым помощником: слова человека, разговор с камерой. */
