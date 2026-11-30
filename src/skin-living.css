@@ -2028,3 +2028,31 @@
 [data-skin='living'] .public-map-main:not(:has(.mapper-fab-row)) .maplibregl-ctrl-bottom-right {
   bottom: calc(76px + env(safe-area-inset-bottom, 0px));
 }
+
+/* «+/−» на одной оси со столбиком справа (слово Алхаса 30.11): та же
+   ширина 44 px и тот же отступ справа, что у «Моего местоположения»,
+   над ним с зазором 12 px. */
+[data-skin='living'] .maplibregl-ctrl-bottom-right {
+  right: 14px;
+}
+
+[data-skin='living'] .maplibregl-ctrl-bottom-right .maplibregl-ctrl {
+  margin: 0;
+}
+
+[data-skin='living'] .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group {
+  border-radius: 22px;
+}
+
+[data-skin='living'] .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group button {
+  width: 44px;
+  height: 44px;
+}
+
+[data-skin='living'] .public-map-main:not(:has(.mapper-fab-row)) .maplibregl-ctrl-bottom-right {
+  bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+}
+
+[data-skin='living'] .public-map-main:has(.mapper-fab-row) .maplibregl-ctrl-bottom-right {
+  bottom: 138px;
+}
