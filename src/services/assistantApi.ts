@@ -94,49 +94,6 @@ export interface ChatTurn {
   text: string;
 }
 
-/** Что помощник просит изменить в карточке; ключей, которых нет, он не касался. */
-export interface GuidePatch {
-  name?: string;
-  category?: string;
-  subtype?: string;
-  steps?: number;
-  step_height_cm?: number;
-  door_width_cm?: number;
-  ramp?: string;
-  toilet?: 'yes' | 'no';
-  toilet_accessible?: 'yes' | 'partial' | 'no';
-  toilet_note?: string;
-  hand_wash?: 'yes' | 'no';
-  accessible_parking?: 'yes' | 'no';
-  elevator?: 'yes' | 'no';
-}
-
-export interface GuideAnswer {
-  reply: string;
-  patch: GuidePatch;
-}
-
-/**
- * Помощник внутри шагов «Новый объект»: отвечает и заполняет поля со слов
- * человека. `card` — что сейчас в карточке, `step` — на каком шаге человек.
- */
-export async function guideAssistant(
-  messages: ChatTurn[],
-  step: number,
-  card: Record<string, string | number>,
-  options: AssistantApiOptions = {},
-): Promise<GuideAnswer> {
-  const data = await postAssistant<{ reply?: unknown; patch?: unknown }>(
-    '/api/assistant',
-    { mode: 'guide', messages, step, card },
-    options,
-  );
-  const patch = data.patch && typeof data.patch === 'object' && !Array.isArray(data.patch) ? (data.patch as GuidePatch) : {};
-  const reply = typeof data.reply === 'string' ? data.reply.trim() : '';
-  if (!reply && Object.keys(patch).length === 0) throw new AssistantApiError('failed');
-  return { reply, patch };
-}
-
 export type AssistantV1App = 'map' | 'stopgap';
 export type AssistantV1Event = 'photo' | 'message';
 export type AssistantV1PhotoKind = 'entrance' | 'toilet' | 'measure';

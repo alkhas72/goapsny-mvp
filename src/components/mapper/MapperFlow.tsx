@@ -1,5 +1,4 @@
 import {
-  ArrowLeft,
   Camera,
   Check,
   ChevronDown,
@@ -12,7 +11,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import type { fetchLiveToken, guideAssistant, GuidePatch } from '../../services/assistantApi';
+import type { askAssistantV1, AssistantV1Proposal, fetchLiveToken } from '../../services/assistantApi';
 import type { LiveMeasure, startLive } from '../../services/geminiLive';
 import type { RampType, ToiletAccessible } from '../../shared/index';
 import { CATEGORIES } from '../../shared/index';
@@ -32,8 +31,10 @@ import {
   doorWideOf,
   EMPTY_AMENITIES,
   EMPTY_FACTS,
+  ENTRANCE_NOTE_MAX,
   factsFromDraft,
   MAX_TOILET_PHOTOS,
+  mergeNotes,
   parseCm,
   STEP_HEIGHT_RANGE,
   stepHighOf,
@@ -44,7 +45,7 @@ import {
   type EntranceFacts,
   type YesNoUnknown,
 } from './assistant';
-import { Companion } from './Companion';
+import { Companion, type CompanionHandle } from './Companion';
 import { appendDay, type DayEntry } from './dayLog';
 import { cloudEyes, type AssistantEyes } from './eyes';
 import { LivePanel, type LivePanelHandle } from './LivePanel';
@@ -68,7 +69,7 @@ interface MapperFlowProps {
    */
   canLive?: boolean;
   /** Швы помощника; подменяются в тестах. */
-  guide?: typeof guideAssistant;
+  ask?: typeof askAssistantV1;
   liveToken?: typeof fetchLiveToken;
   liveStart?: typeof startLive;
   /** Отложенная отправка; подменяется в тестах. */
@@ -99,6 +100,12 @@ const STATUS_CARD = {
 } as const;
 
 type Light = keyof typeof STATUS_CARD;
+
+/** Что сказать, когда помощник не разобрал снимок или не ответил: это подсказка, не запрет. */
+const SAY_BLIND = 'По снимку вход не разобрать. Заполните сами или снимите ещё раз, отправить можно и так.';
+const SAY_FAILED = 'Не получилось разобрать снимок. Заполните поля сами, отправить можно и так.';
+const SAY_FILLED = 'Заполнил по снимку. Проверьте и поправьте, что не так.';
+const SAY_CATEGORY = 'Выберите, что это за место, и карточка уйдёт.';
 
 function AiMark({ on, short = false }: { on: boolean; short?: boolean }) {
   if (!on) return null;
@@ -174,10 +181,12 @@ function PhotoInput({
 
 /**
  * «Новый объект»: один экран вместо пяти окон (решение 27.11). Снимок входа
- * закреплён сверху, под ним поля, которые помощник заполнил по снимку, строка
- * помощника и одна кнопка отправки. Программа минимум: одно фото входа.
- * Неудачный кадр или пустое название отправку не блокируют: подсказка идёт
- * строкой, цвет метки предлагается по данным входа, пока человек не выбрал сам.
+ * закреплён сверху. Первым полем под ним человек выбирает, что это за место:
+ * по снимку помощник называет только факты входа (решение 28.11) и ставит их
+ * в поля с пометкой «по фото». Внизу строка помощника и одна кнопка отправки.
+ * Программа минимум: одно фото входа. Неудачный кадр или пустое название
+ * отправку не блокируют: помощник говорит об этом строкой, цвет метки
+ * предлагается по данным входа, пока человек не выбрал сам.
  * «Туалет и удобства» свёрнуты и раскрываются по желанию.
  */
 export function MapperFlow({
@@ -187,7 +196,7 @@ export function MapperFlow({
   submit = submitMapperPlace,
   ownerId = null,
   canLive = false,
-  guide,
+  ask,
   liveToken,
   liveStart,
   outbox,
@@ -196,17 +205,19 @@ export function MapperFlow({
   onOpenDay,
   onAnother,
 }: MapperFlowProps) {
-  // Помощник закончил смотреть снимок: дальше можно сказать, что кадр не удался.
-  const [lookDone, setLookDone] = useState(false);
   const [comfortOpen, setComfortOpen] = useState(false);
   // Отправку остановило только отсутствие категории: подсказка у поля.
   const [needCategory, setNeedCategory] = useState(false);
+  // Категория выбрана, но человек открыл список, чтобы её сменить.
+  const [catOpen, setCatOpen] = useState(false);
+  // Замечание о входе, которое не ложится в поля: «справа труба у порога».
+  const [entranceNote, setEntranceNote] = useState('');
+  const [entranceNoteAi, setEntranceNoteAi] = useState(false);
   const [photos, setPhotos] = useState<{ file: File; url: string }[]>([]);
   const [point, setPoint] = useState<{ lat: number; lng: number } | null>(null);
   const [looking, setLooking] = useState(false);
   const [aiFields, setAiFields] = useState<Set<keyof EntranceFacts>>(() => new Set());
   const [facts, setFacts] = useState<EntranceFacts>(EMPTY_FACTS);
-  const [pickCategory, setPickCategory] = useState(false);
   const [light, setLight] = useState<Light | null>(null);
   const [saved, setSaved] = useState<DayEntry[] | null>(null);
   const [sending, setSending] = useState(false);
@@ -219,9 +230,13 @@ export function MapperFlow({
   const [amenities, setAmenities] = useState<Amenities>(EMPTY_AMENITIES);
   const [toiletPhotos, setToiletPhotos] = useState<{ file: File; url: string }[]>([]);
   const [noteByAi, setNoteByAi] = useState(false);
+  // Отметки о туалете, которые помощник поставил по фото туалета.
+  const [aiComfort, setAiComfort] = useState<Set<'toiletAccessible' | 'handWash'>>(() => new Set());
   const [describing, setDescribing] = useState(false);
   // Карточка ушла, а фото туалета сервер не взял: говорим об этом прямо.
   const [toiletLost, setToiletLost] = useState(false);
+  // То же с замечанием о входе: база без миграции 30.11 его не принимает.
+  const [noteLost, setNoteLost] = useState(false);
   const cameraRef = useRef<HTMLInputElement | null>(null);
   const galleryRef = useRef<HTMLInputElement | null>(null);
   const toiletRef = useRef<HTMLInputElement | null>(null);
@@ -229,6 +244,11 @@ export function MapperFlow({
   // Последний текст описания: ответ помощника не должен затереть слова человека.
   const noteRef = useRef('');
   const liveRef = useRef<LivePanelHandle | null>(null);
+  const companionRef = useRef<CompanionHandle | null>(null);
+  const whatRef = useRef<HTMLElement | null>(null);
+  // Анкета на сейчас: ответ помощника на снимок не затирает уже заполненное.
+  const factsRef = useRef<EntranceFacts>(EMPTY_FACTS);
+  const amenitiesRef = useRef<Amenities>(EMPTY_AMENITIES);
   // Что человек назвал помощнику словами или в разговоре с камерой: это
   // важнее того, что помощник прочтёт по фото входа.
   const toldRef = useRef<Partial<EntranceFacts>>({});
@@ -236,7 +256,11 @@ export function MapperFlow({
   const liveSeenRef = useRef<Set<keyof EntranceFacts>>(new Set());
   useEffect(() => {
     noteRef.current = amenities.toiletNote;
-  }, [amenities.toiletNote]);
+    amenitiesRef.current = amenities;
+  }, [amenities]);
+  useEffect(() => {
+    factsRef.current = facts;
+  }, [facts]);
 
   const suggestion = useMemo(() => suggestStatus(facts), [facts]);
   // Цвет метки идёт за данными входа, пока человек не выбрал сам.
@@ -280,34 +304,67 @@ export function MapperFlow({
     setAiFields((prev) => new Set([...prev, ...keys]));
   };
 
-  /** Помощник заполнил поля со слов человека. */
-  const applyGuide = (patch: GuidePatch) => {
+  /** Помощник предложил поля со слов человека; замечания вне полей идут в «Замечание о входе». */
+  const applyAnswer = (proposals: AssistantV1Proposal[], notes: string[]) => {
+    const patch: Record<string, string | number> = {};
+    for (const p of proposals) patch[p.field] = p.value;
+    const text = (key: string) => (typeof patch[key] === 'string' ? (patch[key] as string) : null);
+    const whole = (key: string) => (typeof patch[key] === 'number' ? (patch[key] as number) : null);
+
     const entrance: Partial<EntranceFacts> = {};
-    if (patch.name) entrance.name = patch.name;
-    if (patch.category && CATEGORIES.some((c) => c.slug === patch.category)) {
-      entrance.category = patch.category;
+    const name = text('name');
+    if (name) entrance.name = name;
+    const wantedCategory = text('category');
+    if (wantedCategory && CATEGORIES.some((c) => c.slug === wantedCategory)) {
+      entrance.category = wantedCategory;
       // Тип объекта принадлежит категории: со сменой категории он сбрасывается.
-      if (patch.category !== facts.category) entrance.subtype = null;
+      if (wantedCategory !== facts.category) entrance.subtype = null;
+      setNeedCategory(false);
+      setCatOpen(false);
     }
     const scope = entrance.category ?? facts.category;
-    if (patch.subtype && scope && (SUBTYPES[scope] ?? []).includes(patch.subtype)) entrance.subtype = patch.subtype;
-    if (patch.steps != null) entrance.steps = patch.steps;
-    if (patch.step_height_cm != null) entrance.stepHeightCm = patch.step_height_cm;
-    if (patch.door_width_cm != null) entrance.doorWidthCm = patch.door_width_cm;
-    if (patch.ramp && patch.ramp in RAMP_LABEL) entrance.ramp = patch.ramp as RampType;
+    const subtype = text('subtype');
+    if (subtype && scope && (SUBTYPES[scope] ?? []).includes(subtype)) entrance.subtype = subtype;
+    const steps = whole('steps');
+    if (steps != null) entrance.steps = steps;
+    const stepHeight = whole('step_height_cm');
+    if (stepHeight != null) entrance.stepHeightCm = stepHeight;
+    const doorWidth = whole('door_width_cm');
+    if (doorWidth != null) entrance.doorWidthCm = doorWidth;
+    const ramp = text('ramp');
+    if (ramp && ramp in RAMP_LABEL) entrance.ramp = ramp as RampType;
     tell(entrance, false);
 
+    if (notes.length > 0) {
+      setEntranceNote((current) => mergeNotes(current, notes));
+      setEntranceNoteAi(false);
+    }
+
+    const yesNo = (key: string) => (patch[key] === 'yes' || patch[key] === 'no' ? (patch[key] as 'yes' | 'no') : null);
     const comfort: Partial<Amenities> = {};
-    if (patch.toilet) comfort.toilet = patch.toilet;
-    if (patch.toilet_accessible) comfort.toiletAccessible = patch.toilet_accessible;
-    if (patch.toilet_note) comfort.toiletNote = patch.toilet_note.slice(0, TOILET_NOTE_MAX);
-    if (patch.hand_wash) comfort.handWash = patch.hand_wash;
-    if (patch.accessible_parking) comfort.accessibleParking = patch.accessible_parking;
-    if (patch.elevator) comfort.elevator = patch.elevator;
+    const toilet = yesNo('toilet');
+    if (toilet) comfort.toilet = toilet;
+    const access = patch.toilet_accessible;
+    if (access === 'yes' || access === 'partial' || access === 'no') comfort.toiletAccessible = access;
+    const toiletNote = text('toilet_note');
+    if (toiletNote) comfort.toiletNote = toiletNote.slice(0, TOILET_NOTE_MAX);
+    const handWash = yesNo('hand_wash');
+    if (handWash) comfort.handWash = handWash;
+    const parking = yesNo('accessible_parking');
+    if (parking) comfort.accessibleParking = parking;
+    const elevator = yesNo('elevator');
+    if (elevator) comfort.elevator = elevator;
     // Про доступность или описание туалета говорят, когда туалет есть.
     if ((comfort.toiletAccessible || comfort.toiletNote) && !comfort.toilet) comfort.toilet = 'yes';
     if (Object.keys(comfort).length === 0) return;
     if (comfort.toiletNote) setNoteByAi(false);
+    // Названное словами уже не «по фото».
+    setAiComfort((prev) => {
+      const next = new Set(prev);
+      if (comfort.toiletAccessible) next.delete('toiletAccessible');
+      if (comfort.handWash) next.delete('handWash');
+      return next;
+    });
     setAmenities((a) => ({ ...a, ...comfort }));
     // Записанное помощником должно быть видно: блок раскрывается.
     setComfortOpen(true);
@@ -322,8 +379,8 @@ export function MapperFlow({
     tell(entrance, true);
   };
 
-  /** Что сейчас в карточке: помощник видит это и не спрашивает заново. */
-  const card = useMemo(() => {
+  /** Что сейчас в анкете: помощник видит это и не спрашивает заново. */
+  const form = useMemo(() => {
     const shown: Record<string, string | number> = {};
     if (facts.name.trim()) shown.name = facts.name.trim();
     if (facts.category) shown.category = facts.category;
@@ -361,30 +418,33 @@ export function MapperFlow({
     eyes
       .look(added[0].file)
       .then((draft) => {
-        // Названное помощнику словами или в разговоре важнее прочитанного по фото.
+        // Сказанное помощнику и уже заполненное человеком важнее прочитанного по фото.
         const told = toldRef.current;
-        const next = { ...factsFromDraft(draft), ...told };
-        setFacts(next);
-        setStepText(next.stepHeightCm != null ? String(next.stepHeightCm) : '');
-        setDoorText(next.doorWidthCm != null ? String(next.doorWidthCm) : '');
-        const seen = new Set<keyof EntranceFacts>(liveSeenRef.current);
-        const mark = (key: keyof EntranceFacts, read: boolean) => {
-          if (read && !(key in told)) seen.add(key);
-        };
-        mark('name', !!draft.name);
-        mark('category', !!draft.category);
-        mark('subtype', !!draft.subtype);
-        mark('steps', draft.stepsVisible != null);
-        mark('ramp', !!draft.ramp);
-        mark('stepHeightCm', draft.stepHeightCm != null);
-        mark('doorWidthCm', draft.doorWidthCm != null);
-        setAiFields(seen);
+        const current = factsRef.current;
+        const read = factsFromDraft(draft);
+        const patch: Partial<EntranceFacts> = {};
+        (['steps', 'ramp', 'stepHeightCm', 'doorWidthCm'] as const).forEach((key) => {
+          if (read[key] == null || key in told || current[key] != null) return;
+          Object.assign(patch, { [key]: read[key] });
+        });
+        const filled = Object.keys(patch) as (keyof EntranceFacts)[];
+        if (filled.length > 0) {
+          setFacts((f) => ({ ...f, ...patch }));
+          if (patch.stepHeightCm != null) setStepText(String(patch.stepHeightCm));
+          if (patch.doorWidthCm != null) setDoorText(String(patch.doorWidthCm));
+          setAiFields((prev) => new Set([...prev, ...filled]));
+        }
+        const notes = draft.notes ?? [];
+        if (notes.length > 0) {
+          setEntranceNote((text) => {
+            if (!text.trim()) setEntranceNoteAi(true);
+            return mergeNotes(text, notes);
+          });
+        }
+        companionRef.current?.say(draft.say?.trim() || (filled.length > 0 ? SAY_FILLED : SAY_BLIND));
       })
-      .catch(() => undefined)
-      .finally(() => {
-        setLooking(false);
-        setLookDone(true);
-      });
+      .catch(() => companionRef.current?.say(SAY_FAILED))
+      .finally(() => setLooking(false));
   };
 
   const addToiletPhotos = async (files: FileList | null) => {
@@ -400,11 +460,27 @@ export function MapperFlow({
     setDescribing(true);
     eyes
       .describeToilet(added[0].file)
-      .then((note) => {
-        // Человек успел написать сам: его слова важнее.
-        if (!note || noteRef.current.trim()) return;
-        setAmenities((a) => ({ ...a, toiletNote: note.slice(0, TOILET_NOTE_MAX) }));
-        setNoteByAi(true);
+      .then((seen) => {
+        if (!seen) return;
+        // Человек успел ответить сам: его слова важнее.
+        const now = amenitiesRef.current;
+        const patch: Partial<Amenities> = {};
+        const marks: ('toiletAccessible' | 'handWash')[] = [];
+        if (seen.note && !noteRef.current.trim()) {
+          patch.toiletNote = seen.note.slice(0, TOILET_NOTE_MAX);
+          setNoteByAi(true);
+        }
+        if (seen.accessible && now.toiletAccessible === 'unknown') {
+          patch.toiletAccessible = seen.accessible;
+          marks.push('toiletAccessible');
+        }
+        if (seen.handWash && now.handWash === 'unknown') {
+          patch.handWash = seen.handWash;
+          marks.push('handWash');
+        }
+        if (Object.keys(patch).length === 0) return;
+        setAmenities((a) => ({ ...a, ...patch }));
+        if (marks.length > 0) setAiComfort((prev) => new Set([...prev, ...marks]));
       })
       .catch(() => undefined)
       .finally(() => setDescribing(false));
@@ -412,7 +488,18 @@ export function MapperFlow({
 
   const removeToiletPhoto = (url: string) => setToiletPhotos((p) => p.filter((x) => x.url !== url));
 
-  const setAmenity = (patch: Partial<Amenities>) => setAmenities((a) => ({ ...a, ...patch }));
+  /** Человек ответил сам: отметка «по фото» с этого ответа снимается. */
+  const setAmenity = (patch: Partial<Amenities>) => {
+    setAmenities((a) => ({ ...a, ...patch }));
+    if ('toiletAccessible' in patch || 'handWash' in patch) {
+      setAiComfort((prev) => {
+        const next = new Set(prev);
+        if ('toiletAccessible' in patch) next.delete('toiletAccessible');
+        if ('handWash' in patch) next.delete('handWash');
+        return next;
+      });
+    }
+  };
 
   const hasToiletPhotos = amenities.toilet === 'yes' ? toiletPhotos.length : 0;
   const comfortFilled = amenitiesTouched(amenities, hasToiletPhotos);
@@ -426,7 +513,9 @@ export function MapperFlow({
     if (!facts.category) {
       // Без категории сервер карточку не примет: просим выбрать, не ругаем.
       setNeedCategory(true);
-      setPickCategory(true);
+      setCatOpen(true);
+      whatRef.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+      companionRef.current?.say(SAY_CATEGORY);
       return;
     }
     const status = chosen ?? suggestion.status;
@@ -472,12 +561,14 @@ export function MapperFlow({
         handWash: amenities.handWash,
         accessibleParking: amenities.accessibleParking,
         elevator: amenities.elevator,
+        entranceNote: entranceNote.trim() || null,
       };
       // Без сети запрос провисел бы до таймаута: сразу идём в отложенные.
       if (ownerId && isOffline()) throw new SubmitPlaceError('unknown', 'Device is offline');
       const result = await submit(input);
       const wanted = amenities.toilet === 'yes' ? toiletPhotos.length : 0;
       setToiletLost(wanted > 0 && (result?.toiletPhotosSaved ?? wanted) < wanted);
+      setNoteLost(!!input.entranceNote && result?.entranceNoteSaved === false);
       const fullCard = facts.steps != null && facts.doorWidthCm != null && facts.ramp != null;
       const entries = appendDay(
         {
@@ -510,41 +601,8 @@ export function MapperFlow({
     }
   };
 
-  if (pickCategory) {
-    return createPortal(
-      <div className="nf-screen" role="dialog" aria-modal="true" aria-label="Категория">
-        <header className="nf-top is-final">
-          <button type="button" aria-label="Назад" onClick={() => setPickCategory(false)}>
-            <ArrowLeft size={22} />
-          </button>
-          <span>Категория</span>
-        </header>
-        <ul className="nf-cat-list">
-          {CATEGORIES.map((c) => (
-            <li key={c.slug}>
-              <button
-                type="button"
-                className={c.slug === facts.category ? 'is-on' : ''}
-                onClick={() => {
-                  set({ category: c.slug, subtype: null });
-                  setNeedCategory(false);
-                  setPickCategory(false);
-                }}
-              >
-                {c.ru}
-                {c.slug === facts.category && <Check size={20} aria-hidden="true" />}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </div>,
-      document.body,
-    );
-  }
-
   const hasPhoto = photos.length > 0;
-  // Кадр не удался: помощник ничего не прочёл. Это подсказка, не запрет.
-  const badShot = lookDone && !looking && aiFields.size === 0;
+  const choosing = !facts.category || catOpen;
   const comfortCount = [
     amenities.toilet,
     amenities.handWash,
@@ -596,54 +654,64 @@ export function MapperFlow({
                 </button>
               )}
             </div>
-            <p className={`nf-note${looking ? ' is-busy' : ''}`} role="status">
-              <Sparkles size={14} aria-hidden="true" />
-              {looking
-                ? 'Помощник смотрит снимок…'
-                : badShot
-                  ? 'По снимку вход не разобрать. Заполните сами или снимите ещё раз, отправить можно и так.'
-                  : aiFields.size > 0
-                    ? 'Заполнено по снимку. Проверьте и поправьте, что не так.'
-                    : 'Проверьте поля и отправляйте.'}
-            </p>
           </div>
           {photos.length > 1 && <p className="nf-hint">В карточку уйдёт первое фото. Остальные пока не сохраняются.</p>}
 
-          <section className="nf-card" aria-label="Что это">
-            <label className="nf-label" htmlFor="nf-name">
-              Название <AiMark on={aiFields.has('name')} />
-            </label>
-            <input
-              id="nf-name"
-              className="nf-input"
-              placeholder={facts.subtype || category?.ru || 'Как называется место'}
-              value={facts.name}
-              onChange={(e) => set({ name: e.target.value })}
-            />
-
-            <span className="nf-label">
-              Категория <AiMark on={aiFields.has('category')} />
-            </span>
-            <button
-              type="button"
-              className="nf-input nf-select"
-              aria-invalid={needCategory && !facts.category}
-              onClick={() => setPickCategory(true)}
-            >
-              {category ? category.ru : 'Выбрать'} <ChevronDown size={18} aria-hidden="true" />
-            </button>
-            {needCategory && !facts.category && (
-              <p className="nf-hint is-ask">Выберите, что это за место, и карточка уйдёт.</p>
+          <section ref={whatRef} className={`nf-card nf-what${facts.category ? '' : ' is-ask'}`} aria-label="Что это">
+            <span className="nf-label">{choosing ? 'Выберите, что это за место' : 'Категория'}</span>
+            {choosing ? (
+              <div className="nf-chips nf-cats" role="group" aria-label="Категория">
+                {CATEGORIES.map((c) => (
+                  <button
+                    key={c.slug}
+                    type="button"
+                    aria-pressed={c.slug === facts.category}
+                    onClick={() => {
+                      if (c.slug !== facts.category) set({ category: c.slug, subtype: null });
+                      setNeedCategory(false);
+                      setCatOpen(false);
+                    }}
+                  >
+                    {c.ru}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="nf-input nf-select"
+                aria-label={`Категория: ${category?.ru}. Изменить`}
+                onClick={() => setCatOpen(true)}
+              >
+                {category?.ru} <ChevronDown size={18} aria-hidden="true" />
+              </button>
             )}
-            {facts.category && (
+            {needCategory && !facts.category && <p className="nf-hint is-ask">Без этого карточка не уйдёт.</p>}
+            {facts.category && !catOpen && (
               <div className="nf-chips" role="group" aria-label="Тип объекта">
                 {(SUBTYPES[facts.category] ?? []).map((t) => (
-                  <button key={t} type="button" aria-pressed={t === facts.subtype} onClick={() => set({ subtype: t })}>
+                  <button
+                    key={t}
+                    type="button"
+                    aria-pressed={t === facts.subtype}
+                    onClick={() => set({ subtype: t === facts.subtype ? null : t })}
+                  >
                     {t}
                   </button>
                 ))}
               </div>
             )}
+
+            <label className="nf-label" htmlFor="nf-name">
+              Название
+            </label>
+            <input
+              id="nf-name"
+              className="nf-input"
+              placeholder={facts.subtype || 'Как называется место'}
+              value={facts.name}
+              onChange={(e) => set({ name: e.target.value })}
+            />
           </section>
 
           <section className="nf-card" aria-label="Вход">
@@ -722,6 +790,22 @@ export function MapperFlow({
                 />
               </div>
             </div>
+
+            <label className="nf-label" htmlFor="nf-entrance-note">
+              Замечание о входе <AiMark on={entranceNoteAi} />
+            </label>
+            <textarea
+              id="nf-entrance-note"
+              className="nf-input nf-textarea"
+              rows={2}
+              maxLength={ENTRANCE_NOTE_MAX}
+              placeholder="Например: справа труба у порога"
+              value={entranceNote}
+              onChange={(e) => {
+                setEntranceNoteAi(false);
+                setEntranceNote(e.target.value);
+              }}
+            />
           </section>
 
           <section className="nf-card" aria-label="Доступность">
@@ -778,7 +862,9 @@ export function MapperFlow({
                 />
                 {amenities.toilet === 'yes' && (
                   <>
-                    <span className="nf-label">Доступен на коляске</span>
+                    <span className="nf-label">
+                      Доступен на коляске <AiMark on={aiComfort.has('toiletAccessible')} />
+                    </span>
                     <Pick<ToiletAccessible>
                       label="Доступен на коляске"
                       value={amenities.toiletAccessible}
@@ -824,7 +910,9 @@ export function MapperFlow({
                   </>
                 )}
 
-                <span className="nf-label">Можно помыть руки</span>
+                <span className="nf-label">
+                  Можно помыть руки <AiMark on={aiComfort.has('handWash')} />
+                </span>
                 <Pick
                   label="Можно помыть руки"
                   value={amenities.handWash}
@@ -879,6 +967,7 @@ export function MapperFlow({
           <h2>{sendName || 'Объект'} — на проверке</h2>
           <p className="nf-hint">Модератор посмотрит карточку, и объект появится на карте.</p>
           {toiletLost && <p className="nf-hint">Фото туалета не сохранились, карточка ушла без них.</p>}
+          {noteLost && <p className="nf-hint">Замечание о входе не сохранилось, карточка ушла без него.</p>}
           <p className="nf-karma">+{saved[saved.length - 1].karma} кармы</p>
           <p className="nf-hint">Сегодня добавлено: {saved.length}</p>
           <button type="button" className="nf-btn is-work" onClick={onAnother}>
@@ -909,12 +998,22 @@ export function MapperFlow({
 
       {!done && (
         <Companion
-          step={!hasPhoto ? 1 : comfortOpen ? 4 : 2}
-          card={card}
-          onPatch={applyGuide}
+          ref={companionRef}
+          form={form}
+          onAnswer={applyAnswer}
+          looking={looking}
+          placeholder={
+            !hasPhoto
+              ? 'Спросите помощника'
+              : !facts.category
+                ? 'Это аптека, две ступени'
+                : comfortOpen
+                  ? 'Туалет есть, поручней нет'
+                  : 'Две ступени, дверь 90'
+          }
           canLive={canLive}
           onLive={() => liveRef.current?.begin()}
-          guide={guide}
+          ask={ask}
         />
       )}
       {canLive && <LivePanel ref={liveRef} onMeasure={applyLive} liveToken={liveToken} liveStart={liveStart} />}

@@ -19,7 +19,10 @@ import { isSupabaseConfigured } from './supabase';
  * Вызывает `public.submit_mapper_place`. Первая версия функции — миграция
  * `20261123120000_mapper_pending_submission.sql` (12 параметров); миграция
  * `20261125090000_mapper_measures_amenities_coordinator.sql` добавила
- * сантиметры, туалет с фото и отметки, прежний набор параметров работает.
+ * сантиметры, туалет с фото и отметки; миграция
+ * `20261130090000_mapper_entrance_notes.sql` добавила замечание о входе.
+ * Прежние наборы параметров работают: пока база отстаёт, карточка уходит
+ * тем набором, который она понимает.
  * Сервер сам ставит moderation_status='pending', source, created_by и дату
  * осмотра; клиент передаёт только то, что картограф видел у входа.
  * Публикует карточку модератор — см. `services/moderation.ts`.
@@ -70,7 +73,12 @@ export interface SubmitMapperPlaceInput {
   handWash?: YesNoUnknown;
   accessibleParking?: YesNoUnknown;
   elevator?: YesNoUnknown;
+  /** Замечание о входе, которое не ложится в поля: «справа труба у порога». */
+  entranceNote?: string | null;
 }
+
+/** Сколько знаков замечания о входе принимает сервер. */
+export const ENTRANCE_NOTE_MAX = 500;
 
 export interface SubmitMapperPlaceResult {
   placeId: string;
@@ -79,6 +87,8 @@ export interface SubmitMapperPlaceResult {
   place: PublicPlace;
   /** Сколько фото туалета легло в карточку (может быть меньше снятых). */
   toiletPhotosSaved: number;
+  /** Легло ли замечание о входе: база без миграции 30.11 его не принимает. */
+  entranceNoteSaved: boolean;
 }
 
 export interface SubmitMapperPlaceOptions {
@@ -206,35 +216,47 @@ export async function submitMapperPlace(
     p_door_wide: input.doorWide,
   };
 
+  const toiletNote = input.toiletNote?.trim() || null;
+  const extendedParams = {
+    ...legacyParams,
+    p_step_height_cm: input.stepHeightCm ?? null,
+    p_door_width_cm: input.doorWidthCm ?? null,
+    p_step_height_source: input.stepHeightCm != null ? (input.stepHeightSource ?? 'person') : null,
+    p_door_width_source: input.doorWidthCm != null ? (input.doorWidthSource ?? 'person') : null,
+    p_toilet: input.toilet ?? 'unknown',
+    p_toilet_accessible: input.toilet === 'yes' ? (input.toiletAccessible ?? 'unknown') : 'unknown',
+    p_toilet_photos: toiletPaths.length,
+    p_toilet_note: input.toilet === 'yes' ? toiletNote : null,
+    p_hand_wash: input.handWash ?? 'unknown',
+    p_accessible_parking: input.accessibleParking ?? 'unknown',
+    p_elevator: input.elevator ?? 'unknown',
+  };
+  const entranceNote = input.entranceNote?.trim().slice(0, ENTRANCE_NOTE_MAX) || null;
+
+  // От полного набора к прежним: база может ещё не знать новых параметров
+  // (миграции 25.11 и 30.11 не применены). Карточка уходит тем набором,
+  // который база понимает, чтобы объект не потерялся.
+  const attempts: { params: Record<string, unknown>; extended: boolean; note: boolean }[] = [];
+  if (entranceNote) {
+    attempts.push({ params: { ...extendedParams, p_entrance_notes: entranceNote }, extended: true, note: true });
+  }
+  if (hasExtendedFacts(input, toiletPaths.length)) attempts.push({ params: extendedParams, extended: true, note: false });
+  attempts.push({ params: legacyParams, extended: false, note: false });
+
   let toiletPhotosSaved = toiletPaths.length;
+  let entranceNoteSaved = false;
   let rpcResult: unknown;
-  if (hasExtendedFacts(input, toiletPaths.length)) {
-    const note = input.toiletNote?.trim() || null;
-    rpcResult = await supabase.rpc(SUBMIT_MAPPER_PLACE_RPC, {
-      ...legacyParams,
-      p_step_height_cm: input.stepHeightCm ?? null,
-      p_door_width_cm: input.doorWidthCm ?? null,
-      p_step_height_source: input.stepHeightCm != null ? (input.stepHeightSource ?? 'person') : null,
-      p_door_width_source: input.doorWidthCm != null ? (input.doorWidthSource ?? 'person') : null,
-      p_toilet: input.toilet ?? 'unknown',
-      p_toilet_accessible: input.toilet === 'yes' ? (input.toiletAccessible ?? 'unknown') : 'unknown',
-      p_toilet_photos: toiletPaths.length,
-      p_toilet_note: input.toilet === 'yes' ? note : null,
-      p_hand_wash: input.handWash ?? 'unknown',
-      p_accessible_parking: input.accessibleParking ?? 'unknown',
-      p_elevator: input.elevator ?? 'unknown',
-    });
-    // База ещё не знает новых параметров (миграция 25.11 не применена):
-    // карточка уходит прежним набором, чтобы объект не потерялся. Фото
-    // туалета такая функция не привяжет, поэтому их снимаем.
-    if (isUnknownSignature((rpcResult as { error?: unknown }).error)) {
+  for (const [index, attempt] of attempts.entries()) {
+    if (!attempt.extended && toiletPaths.length > 0) {
+      // Прежняя функция фото туалета не привяжет, поэтому их снимаем.
       await removeOrphans(supabase, [...toiletPaths]);
       toiletPaths.length = 0;
       toiletPhotosSaved = 0;
-      rpcResult = await supabase.rpc(SUBMIT_MAPPER_PLACE_RPC, legacyParams);
     }
-  } else {
-    rpcResult = await supabase.rpc(SUBMIT_MAPPER_PLACE_RPC, legacyParams);
+    rpcResult = await supabase.rpc(SUBMIT_MAPPER_PLACE_RPC, attempt.params);
+    entranceNoteSaved = attempt.note;
+    const last = index === attempts.length - 1;
+    if (last || !isUnknownSignature((rpcResult as { error?: unknown }).error)) break;
   }
 
   const rpcError = (rpcResult as { error?: unknown }).error;
@@ -249,5 +271,5 @@ export async function submitMapperPlace(
     throw new SubmitPlaceError('unknown', 'RPC completed without a place row');
   }
 
-  return { placeId, storagePath, place: mapPlaceRow(row), toiletPhotosSaved };
+  return { placeId, storagePath, place: mapPlaceRow(row), toiletPhotosSaved, entranceNoteSaved };
 }

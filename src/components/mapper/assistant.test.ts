@@ -7,6 +7,7 @@ import {
   amenitiesTouched,
   doorWideOf,
   factsFromDraft,
+  mergeNotes,
   parseCm,
   stepHighOf,
   suggestStatus,
@@ -89,15 +90,23 @@ describe('measures', () => {
 
   it('takes rough centimetres from the photo draft', () => {
     const f = factsFromDraft({
-      name: 'Аптека',
-      category: 'health',
-      subtype: 'Аптека',
       stepsVisible: 1,
       ramp: 'none',
       stepHeightCm: 12,
       doorWidthCm: 85,
     });
     expect(f).toMatchObject({ steps: 1, stepHeightCm: 12, doorWidthCm: 85 });
+    // What the place is, the person chooses: the photo names only the entrance.
+    expect(f).toMatchObject({ name: '', category: null, subtype: null });
+  });
+
+  it('adds the assistant notes to the entrance note without repeats', () => {
+    expect(mergeNotes('', ['справа труба у порога'])).toBe('справа труба у порога.');
+    expect(mergeNotes('Звонок слева.', ['справа труба у порога', 'Справа труба у порога.'])).toBe(
+      'Звонок слева. справа труба у порога.',
+    );
+    expect(mergeNotes('Звонок слева.', [' ', 'звонок слева'])).toBe('Звонок слева.');
+    expect(mergeNotes('', ['а'.repeat(600)])).toHaveLength(500);
   });
 });
 

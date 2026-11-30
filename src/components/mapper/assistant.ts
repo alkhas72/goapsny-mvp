@@ -33,16 +33,31 @@ export const DOOR_WIDTH_RANGE = [30, 500] as const;
 /** Who gave the number: read from the photo, or typed by a person. */
 export type MeasureSource = 'photo' | 'person';
 
-/** What the assistant read from the entrance photo. Null — not visible. */
+/**
+ * What the assistant read from the entrance photo. Null — not visible.
+ *
+ * Решение Арбитра 28.11: по снимку помощник называет только факты входа
+ * (ступени, высота, дверь, пандус). Название, категорию и тип выбирает человек.
+ */
 export interface EntranceDraft {
-  name: string | null;
-  category: string | null;
-  subtype: string | null;
   stepsVisible: number | null;
   ramp: RampType | null;
   /** Rough centimetres read from the photo; the mapper corrects them. */
   stepHeightCm: number | null;
   doorWidthCm: number | null;
+  /** Что помощник сказал о снимке, одной-двумя фразами. */
+  say?: string;
+  /** На снимке не вход: поля пусты, помощник просит снять вход целиком. */
+  notEntrance?: boolean;
+  /** Замечания о входе, которые не ложатся в поля («справа труба у порога»). */
+  notes?: string[];
+}
+
+/** Что помощник прочёл по фото туалета. Null: по снимку не видно. */
+export interface ToiletDraft {
+  note: string | null;
+  accessible: Exclude<ToiletAccessible, 'unknown'> | null;
+  handWash: 'yes' | 'no' | null;
 }
 
 /** Facts the mapper confirmed; the place card is built from these. */
@@ -183,18 +198,33 @@ export function suggestStatus(facts: EntranceFacts): StatusSuggestion {
   };
 }
 
-/** Facts pre-filled from the assistant's look at the photo. */
+/** Facts pre-filled from the assistant's look at the photo: the entrance only. */
 export function factsFromDraft(draft: EntranceDraft): EntranceFacts {
   return {
     ...EMPTY_FACTS,
-    category: draft.category,
-    subtype: draft.subtype,
-    name: draft.name ?? '',
     steps: draft.stepsVisible,
     ramp: draft.ramp,
     stepHeightCm: draft.stepHeightCm,
     doorWidthCm: draft.doorWidthCm,
   };
+}
+
+/** Замечание о входе: сколько знаков держит карточка. */
+export const ENTRANCE_NOTE_MAX = 500;
+
+/**
+ * Замечания помощника дописываются к тому, что уже стоит в поле: повтор
+ * не добавляется, слова человека не стираются.
+ */
+export function mergeNotes(current: string, notes: string[]): string {
+  let text = current.trim();
+  for (const raw of notes) {
+    const note = raw.replace(/\s+/g, ' ').trim();
+    if (!note || text.toLowerCase().includes(note.toLowerCase().replace(/[.!]+$/, ''))) continue;
+    const sentence = /[.!?…]$/.test(note) ? note : `${note}.`;
+    text = text ? `${text} ${sentence}` : sentence;
+  }
+  return text.slice(0, ENTRANCE_NOTE_MAX);
 }
 
 /**

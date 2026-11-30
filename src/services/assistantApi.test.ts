@@ -5,7 +5,6 @@ import {
   assistantErrorText,
   canUseLive,
   fetchLiveToken,
-  guideAssistant,
 } from './assistantApi';
 
 function server(body: unknown, status = 200) {
@@ -14,20 +13,6 @@ function server(body: unknown, status = 200) {
 const getToken = async () => 'jwt';
 
 describe('assistantApi', () => {
-  it('помощник в шагах: слова, шаг и карточка уходят на сервер, назад приходят ответ и поля', async () => {
-    const fetchImpl = server({ reply: ' Записал. ', patch: { steps: 2 } });
-    const answer = await guideAssistant([{ role: 'user', text: 'две ступени' }], 2, { name: 'Аптека' }, { getToken, fetchImpl });
-    expect(answer).toEqual({ reply: 'Записал.', patch: { steps: 2 } });
-    const [url, init] = (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('/api/assistant');
-    expect(JSON.parse(init.body)).toEqual({
-      mode: 'guide',
-      messages: [{ role: 'user', text: 'две ступени' }],
-      step: 2,
-      card: { name: 'Аптека' },
-    });
-  });
-
   it('единый шов v1: шлёт v:1 и нормализует proposals, notes и status', async () => {
     const fetchImpl = server({
       v: 1,
@@ -66,25 +51,14 @@ describe('assistantApi', () => {
     });
   });
 
-  it('поля без слов годятся, пустой ответ без полей за ответ не выдаётся', async () => {
-    const turn = [{ role: 'user' as const, text: 'а' }];
-    expect(await guideAssistant(turn, 1, {}, { getToken, fetchImpl: server({ reply: '', patch: { steps: 0 } }) })).toEqual({
-      reply: '',
-      patch: { steps: 0 },
-    });
-    await expect(guideAssistant(turn, 1, {}, { getToken, fetchImpl: server({ reply: '', patch: [] }) })).rejects.toBeInstanceOf(
-      AssistantApiError,
-    );
-  });
-
   it('обрыв связи и отказ сервера различаются', async () => {
-    const turn = [{ role: 'user' as const, text: 'а' }];
+    const request = { app: 'map' as const, event: 'message' as const, message: 'а' };
     const down = vi.fn(async () => {
       throw new TypeError('Failed to fetch');
     }) as unknown as typeof fetch;
-    await expect(guideAssistant(turn, 1, {}, { getToken, fetchImpl: down })).rejects.toMatchObject({ code: 'network' });
+    await expect(askAssistantV1(request, { getToken, fetchImpl: down })).rejects.toMatchObject({ code: 'network' });
     await expect(
-      guideAssistant(turn, 1, {}, { getToken, fetchImpl: server({ error: 'too_many_requests' }, 429) }),
+      askAssistantV1(request, { getToken, fetchImpl: server({ error: 'too_many_requests' }, 429) }),
     ).rejects.toMatchObject({ code: 'too_many_requests', status: 429 });
   });
 

@@ -1085,14 +1085,12 @@
 [data-skin='living'] .nf-progress,
 [data-skin='living'] .nf-body,
 [data-skin='living'] .nf-companion,
-[data-skin='living'] .nf-foot,
-[data-skin='living'] .nf-cat-list {
+[data-skin='living'] .nf-foot {
   background: var(--bg-color);
 }
 
 [data-skin='living'] .nf-progress,
-[data-skin='living'] .nf-screen:not(:has(.nf-progress)) .nf-body,
-[data-skin='living'] .nf-cat-list {
+[data-skin='living'] .nf-screen:not(:has(.nf-progress)) .nf-body {
   border-radius: 28px 28px 0 0;
 }
 
@@ -1210,8 +1208,7 @@
 }
 
 [data-skin='living'] .nf-done h2,
-[data-skin='living'] .mq-name,
-[data-skin='living'] .cab-signin h2 {
+[data-skin='living'] .mq-name {
   font-weight: 400;
   letter-spacing: -0.03em;
 }
@@ -1268,8 +1265,7 @@
   background: var(--ink);
 }
 
-[data-skin='living'] .cab-queue,
-[data-skin='living'] .cab-signin {
+[data-skin='living'] .cab-queue {
   border: 0;
   border-radius: 26px;
 }
@@ -2009,4 +2005,9 @@
   margin-top: 7px;
   padding-top: 0;
   border-top: 0;
+}
+
+/* «Что это за место»: пока группа не выбрана, карточка обведена цветом настроения. */
+[data-skin='living'] .nf-what.is-ask {
+  box-shadow: inset 0 0 0 1.5px var(--orchid);
 }

@@ -92,6 +92,38 @@ describe('PublicMap: путь картографа', () => {
     expect(await screen.findByRole('dialog', { name: 'Новый объект' })).toBeTruthy();
   });
 
+  // Слово Алхаса 30.11: без входа «Кабинет» сразу открывает окно входа, промежуточного экрана нет.
+  it('без входа «Кабинет» сразу открывает окно входа, после кода ведёт в кабинет', async () => {
+    const user = userEvent.setup();
+    render(<PublicMap />);
+
+    await user.click(await screen.findByRole('button', { name: 'Кабинет' }));
+    expect(screen.queryByRole('dialog', { name: 'Кабинет' })).toBeNull();
+    expect(screen.queryByText(/Войдите, чтобы/)).toBeNull();
+
+    auth.session = SESSION;
+    auth.listener?.(SESSION);
+    vi.mocked(fetchMapperAccount).mockResolvedValue({ id: 'u3', role: 'public_user', karma: 0, karmaStatus: 'pedestrian' });
+    await user.click(screen.getByRole('button', { name: 'Mock verify OTP' }));
+    expect(await screen.findByRole('dialog', { name: 'Кабинет' })).toBeTruthy();
+    expect(await screen.findByText('Мои объекты')).toBeTruthy();
+  });
+
+  it('вход пропал при открытом кабинете: кабинет закрывается', async () => {
+    auth.session = SESSION;
+    vi.mocked(fetchMapperAccount).mockResolvedValue({ id: 'u3', role: 'public_user', karma: 0, karmaStatus: 'pedestrian' });
+    const user = userEvent.setup();
+    render(<PublicMap />);
+
+    await vi.waitFor(() => expect(fetchMapperAccount).toHaveBeenCalled());
+    await user.click(await screen.findByRole('button', { name: 'Кабинет' }));
+    expect(await screen.findByRole('dialog', { name: 'Кабинет' })).toBeTruthy();
+
+    auth.session = null;
+    auth.listener?.(null);
+    await vi.waitFor(() => expect(screen.queryByRole('dialog', { name: 'Кабинет' })).toBeNull());
+  });
+
   it('модератор из кабинета открывает очередь проверки', async () => {
     auth.session = SESSION;
     vi.mocked(fetchMapperAccount).mockResolvedValue({ id: 'u3', role: 'admin', karma: 0, karmaStatus: 'pedestrian' });
@@ -99,6 +131,7 @@ describe('PublicMap: путь картографа', () => {
     const user = userEvent.setup();
     render(<PublicMap />);
 
+    await vi.waitFor(() => expect(fetchMapperAccount).toHaveBeenCalled());
     await user.click(await screen.findByRole('button', { name: 'Кабинет' }));
     const queue = await screen.findByRole('button', { name: /Очередь проверки/ });
     await vi.waitFor(() => expect(queue.textContent).toContain('Ждут решения: 2'));
@@ -112,6 +145,7 @@ describe('PublicMap: путь картографа', () => {
     const user = userEvent.setup();
     render(<PublicMap />);
 
+    await vi.waitFor(() => expect(fetchMapperAccount).toHaveBeenCalled());
     await user.click(await screen.findByRole('button', { name: 'Кабинет' }));
     await screen.findByText('Мои объекты');
     expect(screen.queryByRole('button', { name: /Очередь проверки/ })).toBeNull();

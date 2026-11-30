@@ -129,6 +129,7 @@ export function PublicMap() {
   // Путь картографа: куда вести после входа и кто вошёл.
   const [pendingMapperAfterAuth, setPendingMapperAfterAuth] = useState<'flow' | 'cabinet' | null>(null);
   const [account, setAccount] = useState<MapperAccount | null>(null);
+  const [accountFailed, setAccountFailed] = useState(false);
   const [queueCount, setQueueCount] = useState<number | null>(null);
   const [authSheetKey, setAuthSheetKey] = useState(0);
   const [addSheetKey, setAddSheetKey] = useState(0);
@@ -153,6 +154,8 @@ export function PublicMap() {
     const unsubscribe = subscribePublicSession((session) => {
       setAuthEmail(session?.user.email ?? null);
       setAuthUserId(session?.user.id ?? null);
+      // Вход пропал: кабинет и очередь без человека не показываются.
+      if (!session) setMapperScreen((screen) => (screen === 'flow' ? screen : null));
     });
     return () => {
       cancelled = true;
@@ -168,6 +171,7 @@ export function PublicMap() {
       .then(async (next) => {
         if (cancelled) return;
         setAccount(next);
+        setAccountFailed(next == null);
         if (!canModerate(next?.role)) {
           setQueueCount(null);
           return;
@@ -176,8 +180,11 @@ export function PublicMap() {
         if (!cancelled) setQueueCount(queue.length);
       })
       .catch(() => {
-        // Кабинет покажет вход без кармы; путь добавления от этого не зависит.
-        if (!cancelled) setAccount(null);
+        // Кабинет скажет, что не загрузился; путь добавления от этого не зависит.
+        if (!cancelled) {
+          setAccount(null);
+          setAccountFailed(true);
+        }
       });
     return () => {
       cancelled = true;
@@ -378,7 +385,10 @@ export function PublicMap() {
 
   const handleCabinet = useCallback(() => {
     if (mapperEnabled) {
-      setMapperScreen('day');
+      // Слово Алхаса 30.11: промежуточного экрана «Войдите…» нет, без входа
+      // «Кабинет» сразу открывает окно входа, после кода ведёт в кабинет.
+      if (authEmail) setMapperScreen('day');
+      else requestMapperSignIn('cabinet');
       return;
     }
     // Уже вошёл — сразу открываем форму: добавить место можно один раз,
@@ -393,7 +403,7 @@ export function PublicMap() {
     setPendingAddAfterAuth(true);
     setAuthSheetKey((key) => key + 1);
     setAuthOpen(true);
-  }, [authEmail, mapperEnabled]);
+  }, [authEmail, mapperEnabled, requestMapperSignIn]);
 
   const handleAuthVerified = useCallback(() => {
     setAuthOpen(false);
@@ -501,7 +511,7 @@ export function PublicMap() {
         {/* В живой оболочке объект добавляет центральная кнопка, а число ждущих видно у входа в кабинет. */}
         {!livingSkin && mapperEnabled && !mapperOpen && !dayOpen && !queueOpen && (
           <div className="mapper-fab-row">
-            <button type="button" className="mapper-day-btn" onClick={() => setMapperScreen('day')}>
+            <button type="button" className="mapper-day-btn" onClick={handleCabinet}>
               Сегодня · {dayEntries.length}
               {shownWaiting > 0 && <span className="mapper-day-wait"> · ждут {shownWaiting}</span>}
             </button>
@@ -519,16 +529,13 @@ export function PublicMap() {
               ownerId={authUserId}
               canLive={canUseLive(shownAccount?.role)}
               account={shownAccount}
+              accountFailed={accountFailed}
               accountLabel={authEmail ? maskEmailDomain(authEmail) : null}
               queueCount={shownQueueCount}
               getCenter={() => getCenterRef.current?.() ?? null}
               onScreen={setMapperScreen}
               onAnother={() => setFlowKey((k) => k + 1)}
               onSaved={setDayEntries}
-              onSignIn={() => {
-                setMapperScreen(null);
-                requestMapperSignIn('cabinet');
-              }}
               onSignOut={() => {
                 setMapperScreen(null);
                 void signOutPublicUser();

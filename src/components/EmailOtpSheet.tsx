@@ -113,7 +113,8 @@ export function EmailOtpSheet({ open, onClose, onVerified }: EmailOtpSheetProps)
 
         <h2 className="wizard-title">Добавить объект</h2>
         <p className="wizard-sub">
-          Просмотр карты не требует регистрации. Email и код нужны только чтобы добавить место.
+          Для добавления объектов на карту требуется регистрация. Введите свой email и получите шестизначный код
+          подтверждения.
         </p>
 
         {step === 'email' ? (

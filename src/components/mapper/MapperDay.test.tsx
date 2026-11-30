@@ -15,7 +15,6 @@ const SUBMISSIONS: MySubmission[] = [
 
 const handlers = () => ({
   onClose: vi.fn(),
-  onSignIn: vi.fn(),
   onSignOut: vi.fn(),
   onOpenQueue: vi.fn(),
 });
@@ -23,14 +22,24 @@ const handlers = () => ({
 describe('MapperDay', () => {
   afterEach(cleanup);
 
-  it('без входа предлагает войти и не ходит на сервер', async () => {
+  // Слово Алхаса 30.11: экрана «Войдите, чтобы добавлять объекты» нет, вход открывает сама карта.
+  it('пока профиль грузится, не предлагает войти и не ходит на сервер', () => {
     const load = vi.fn();
-    const h = handlers();
-    render(<MapperDay account={null} accountLabel={null} queueCount={null} loadSubmissions={load} {...h} />);
+    render(<MapperDay account={null} accountLabel="m***" queueCount={null} loadSubmissions={load} {...handlers()} />);
 
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Войти по почте' }));
-    expect(h.onSignIn).toHaveBeenCalled();
+    expect(screen.getByRole('status').textContent).toBe('Загружаем…');
+    expect(screen.queryByRole('button', { name: /Войти/ })).toBeNull();
+    expect(screen.queryByText(/Войдите/)).toBeNull();
     expect(load).not.toHaveBeenCalled();
+  });
+
+  it('профиль не загрузился: говорит об этом и даёт выйти', async () => {
+    const h = handlers();
+    render(<MapperDay account={null} accountFailed accountLabel="m***" queueCount={null} {...h} />);
+
+    expect(screen.getByRole('status').textContent).toContain('Кабинет не загрузился');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Выйти · m***' }));
+    expect(h.onSignOut).toHaveBeenCalled();
   });
 
   it('показывает свои объекты с состоянием проверки и счёт', async () => {

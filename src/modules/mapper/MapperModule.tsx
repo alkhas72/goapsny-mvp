@@ -13,13 +13,14 @@ export interface MapperModuleProps {
   ownerId: string | null;
   canLive: boolean;
   account: MapperAccount | null;
+  /** Профиль не загрузился: кабинет говорит об этом, а не ждёт молча. */
+  accountFailed?: boolean;
   accountLabel: string | null;
   queueCount: number | null;
   getCenter: () => { lat: number; lng: number } | null;
   onScreen: (next: MapperScreen | null) => void;
   onAnother: () => void;
   onSaved: (entries: DayEntry[]) => void;
-  onSignIn: () => void;
   onSignOut: () => void;
   onQueueChanged: (left: number, published: boolean) => void;
 }
@@ -49,10 +50,10 @@ export default function MapperModule(props: MapperModuleProps) {
     return (
       <MapperDay
         account={props.account}
+        accountFailed={props.accountFailed}
         accountLabel={props.accountLabel}
         queueCount={props.queueCount}
         onClose={() => onScreen(null)}
-        onSignIn={props.onSignIn}
         onSignOut={props.onSignOut}
         onOpenQueue={() => onScreen('queue')}
       />

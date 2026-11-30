@@ -1,42 +1,43 @@
 import { Mic, Send, Square, Video } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react';
 import {
+  askAssistantV1,
   assistantErrorText,
-  guideAssistant,
+  type AssistantV1Proposal,
   type ChatTurn,
-  type GuidePatch,
 } from '../../services/assistantApi';
 import { BrandMark } from '../BrandMark';
 
 /**
- * Помощник внутри пути картографа: полоса внизу каждого шага.
+ * Помощник внутри пути картографа: строка внизу экрана «Новый объект».
  *
  * Отдельного пути у помощника нет (слово Алхаса 25.11: «Никаких 2, 3, 10
- * путей картографа быть не может»). Он сопровождает человека в тех же шагах:
- * отвечает текстом и голосом и заполняет поля карточки с его слов. Разговор с
- * камерой для координатора открывается этой же полосой.
+ * путей картографа быть не может»). Он сопровождает человека на том же экране:
+ * сам говорит, что увидел на снимке, отвечает текстом и голосом и правит поля
+ * анкеты с его слов. Ходит через шов v1 (`docs/assistant-seam-v1.md`).
+ * Разговор с камерой для координатора открывается этой же строкой.
  */
+export interface CompanionHandle {
+  /** Помощник говорит сам, без вопроса: что он увидел на снимке. */
+  say(text: string): void;
+}
+
 interface CompanionProps {
-  step: 1 | 2 | 3 | 4 | 5;
-  /** Что сейчас в карточке: помощник видит это и не спрашивает заново. */
-  card: Record<string, string | number>;
-  /** Поля, которые помощник заполнил со слов человека. */
-  onPatch: (patch: GuidePatch) => void;
+  ref?: Ref<CompanionHandle>;
+  /** Что сейчас в анкете: помощник видит это и не спрашивает заново. */
+  form: Record<string, string | number>;
+  /** Поля, которые помощник предложил со слов человека, и замечания вне полей. */
+  onAnswer: (proposals: AssistantV1Proposal[], notes: string[]) => void;
+  /** Помощник смотрит снимок. */
+  looking?: boolean;
+  /** Что можно сказать сейчас: подсказка в поле ввода. */
+  placeholder: string;
   /** Координатору, администратору и владельцу доступен разговор с камерой. */
   canLive?: boolean;
   onLive?: () => void;
   // Шов для тестов.
-  guide?: typeof guideAssistant;
+  ask?: typeof askAssistantV1;
 }
-
-/** Что можно сказать на этом шаге: подсказка в поле ввода. */
-const HINT: Record<CompanionProps['step'], string> = {
-  1: 'Спросите помощника',
-  2: 'Две ступени, дверь 90',
-  3: 'Какой цвет выбрать?',
-  4: 'Туалет есть, поручней нет',
-  5: 'Спросите помощника',
-};
 
 const MAX_TURNS = 8;
 
@@ -66,7 +67,16 @@ function speak(text: string) {
   window.speechSynthesis.speak(utterance);
 }
 
-export function Companion({ step, card, onPatch, canLive = false, onLive, guide = guideAssistant }: CompanionProps) {
+export function Companion({
+  ref,
+  form,
+  onAnswer,
+  looking = false,
+  placeholder,
+  canLive = false,
+  onLive,
+  ask = askAssistantV1,
+}: CompanionProps) {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [reply, setReply] = useState<string | null>(null);
   const [text, setText] = useState('');
@@ -76,7 +86,7 @@ export function Companion({ step, card, onPatch, canLive = false, onLive, guide 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const canHear = speechRecognition() != null;
 
-  // Шаги закрылись: микрофон и речь останавливаются.
+  // Экран закрылся: микрофон и речь останавливаются.
   useEffect(
     () => () => {
       recognitionRef.current?.stop();
@@ -85,18 +95,33 @@ export function Companion({ step, card, onPatch, canLive = false, onLive, guide 
     [],
   );
 
+  useImperativeHandle(
+    ref,
+    () => ({
+      say(words: string) {
+        const clean = words.trim();
+        if (!clean) return;
+        setError(null);
+        setReply(clean);
+        // Сказанное о снимке остаётся в разговоре: дальше помощник помнит свои слова.
+        setTurns((current) => [...current, { role: 'assistant' as const, text: clean }].slice(-MAX_TURNS));
+      },
+    }),
+    [],
+  );
+
   const send = async (said: string, spoken: boolean) => {
     const clean = said.trim();
     if (!clean || busy) return;
-    const history = [...turns, { role: 'user' as const, text: clean }].slice(-MAX_TURNS);
-    setTurns(history);
+    const history = turns;
+    setTurns((current) => [...current, { role: 'user' as const, text: clean }].slice(-MAX_TURNS));
     setText('');
     setError(null);
     setBusy(true);
     try {
-      const answer = await guide(history, step, card);
-      if (Object.keys(answer.patch).length > 0) onPatch(answer.patch);
-      const words = answer.reply || 'Записал.';
+      const answer = await ask({ app: 'map', event: 'message', message: clean, form, history });
+      if (answer.proposals.length > 0 || answer.notes.length > 0) onAnswer(answer.proposals, answer.notes);
+      const words = answer.say || 'Записал.';
       setReply(words);
       setTurns((current) => [...current, { role: 'assistant' as const, text: words }].slice(-MAX_TURNS));
       if (spoken) speak(words);
@@ -138,13 +163,14 @@ export function Companion({ step, card, onPatch, canLive = false, onLive, guide 
   };
 
   const typed = text.trim().length > 0;
+  const working = busy ? 'Думаю…' : looking ? 'Смотрю снимок…' : null;
 
   return (
     <div className="nf-companion">
-      {(busy || reply) && !error && (
-        <p className="nf-companion-say" role="status">
+      {(working || reply) && !error && (
+        <p className={`nf-companion-say${working ? ' is-busy' : ''}`} role="status">
           <BrandMark size={16} />
-          <span>{busy ? 'Думаю…' : reply}</span>
+          <span>{working ?? reply}</span>
         </p>
       )}
       {error && (
@@ -156,7 +182,7 @@ export function Companion({ step, card, onPatch, canLive = false, onLive, guide 
         <input
           className="nf-companion-input"
           aria-label="Помощник"
-          placeholder={hearing ? 'Слушаю…' : HINT[step]}
+          placeholder={hearing ? 'Слушаю…' : placeholder}
           value={text}
           maxLength={500}
           enterKeyHint="send"

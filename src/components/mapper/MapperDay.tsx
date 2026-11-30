@@ -13,14 +13,15 @@ import {
 import { waitingNote } from './sendError';
 
 interface MapperDayProps {
-  /** Кто вошёл; null — никто. */
+  /** Профиль вошедшего; null — ещё грузится или не загрузился. Без входа кабинет не открывается. */
   account: MapperAccount | null;
+  /** Профиль не загрузился. */
+  accountFailed?: boolean;
   /** Почта вошедшего, уже скрытая (м***@example.org). */
   accountLabel: string | null;
   /** Сколько карточек ждёт проверки; null — человек не модератор. */
   queueCount: number | null;
   onClose: () => void;
-  onSignIn: () => void;
   onSignOut: () => void;
   onOpenQueue: () => void;
   /** Подменяется в тестах. */
@@ -51,13 +52,16 @@ function isToday(iso: string): boolean {
  * Кабинет картографа: карма и звание, свои объекты с состоянием проверки и,
  * для модератора, вход в очередь. Всё читается с сервера — список на
  * устройстве больше не считается источником.
+ *
+ * Кабинет открывается только вошедшему: без входа карта сразу показывает
+ * окно входа (слово Алхаса 30.11, промежуточный экран «Войдите…» убран).
  */
 export function MapperDay({
   account,
+  accountFailed = false,
   accountLabel,
   queueCount,
   onClose,
-  onSignIn,
   onSignOut,
   onOpenQueue,
   loadSubmissions = fetchMySubmissions,
@@ -157,15 +161,16 @@ export function MapperDay({
       </header>
       <div className="nf-body">
         {!account ? (
-          <section className="cab-signin">
-            <h2>Войдите, чтобы добавлять объекты</h2>
-            <p className="nf-hint">
-              Код придёт на почту. После входа ваши объекты уходят на проверку и появляются здесь.
+          <>
+            <p className="nf-hint" role="status">
+              {accountFailed ? 'Кабинет не загрузился. Проверьте связь и откройте его ещё раз.' : 'Загружаем…'}
             </p>
-            <button type="button" className="nf-btn is-work" onClick={onSignIn}>
-              Войти по почте
-            </button>
-          </section>
+            {accountFailed && (
+              <button type="button" className="cab-signout" onClick={onSignOut}>
+                Выйти{accountLabel ? ` · ${accountLabel}` : ''}
+              </button>
+            )}
+          </>
         ) : (
           <>
             <section className="cab-karma">

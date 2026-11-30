@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type { MapperOutbox } from '../../services/mapper-outbox';
 import { SubmitPlaceError } from '../../services/submit-place';
 import type { SubmitMapperPlaceInput, SubmitMapperPlaceResult } from '../../services/submit-mapper-place';
-import type { fetchLiveToken, guideAssistant } from '../../services/assistantApi';
+import type { askAssistantV1, AssistantV1Response, fetchLiveToken } from '../../services/assistantApi';
 import type { LiveHandlers, startLive } from '../../services/geminiLive';
 import { MapperFlow } from './MapperFlow';
 import type { AssistantEyes } from './eyes';
@@ -22,15 +22,14 @@ vi.mock('../../utils/photo', async (original) => ({
   prepareFacadePhoto: vi.fn(async (file: File) => file),
 }));
 
+// По снимку помощник называет только факты входа (решение 28.11).
 const eyes: AssistantEyes = {
   look: async () => ({
-    name: 'Аптека «Здоровье»',
-    category: 'health',
-    subtype: 'Аптека',
     stepsVisible: 2,
     ramp: 'none',
     stepHeightCm: null,
     doorWidthCm: null,
+    say: 'Вижу две ступени, пандуса нет.',
   }),
 };
 
@@ -72,11 +71,19 @@ async function walkToLastStep(user: ReturnType<typeof userEvent.setup>) {
   return screen.findByRole('button', { name: /Всё верно, отправить/ });
 }
 
-/** Фото снято, помощник заполнил поля. */
-async function walkToData(user: ReturnType<typeof userEvent.setup>) {
+/** Фото снято, помощник назвал факты входа; что это за место, человек ещё не выбрал. */
+async function walkToPhoto(user: ReturnType<typeof userEvent.setup>) {
   const camera = document.querySelector('input[capture]') as HTMLInputElement;
   await user.upload(camera, photo);
-  await waitFor(() => expect((screen.getByLabelText(/Название/) as HTMLInputElement).value).toBe('Аптека «Здоровье»'));
+  await waitFor(() => expect(within(screen.getByRole('group', { name: 'Ступени' })).getByText('2')).toBeTruthy());
+}
+
+/** Фото снято, человек выбрал категорию и тип и назвал место. */
+async function walkToData(user: ReturnType<typeof userEvent.setup>) {
+  await walkToPhoto(user);
+  await user.click(within(screen.getByRole('group', { name: 'Категория' })).getByRole('button', { name: 'Здоровье' }));
+  await user.click(within(screen.getByRole('group', { name: 'Тип объекта' })).getByRole('button', { name: 'Аптека' }));
+  await user.type(screen.getByLabelText(/Название/), 'Аптека «Здоровье»');
 }
 
 const openComfort = (user: ReturnType<typeof userEvent.setup>) =>
@@ -233,7 +240,10 @@ describe('MapperFlow: отправка на проверку', () => {
 
   it('помощник описывает фото туалета, если человек ещё ничего не написал', async () => {
     const user = userEvent.setup();
-    const describing: AssistantEyes = { ...eyes, describeToilet: async () => 'Широкая дверь, есть поручни' };
+    const describing: AssistantEyes = {
+      ...eyes,
+      describeToilet: async () => ({ note: 'Широкая дверь, есть поручни', accessible: 'yes', handWash: 'yes' }),
+    };
     render(
       <MapperFlow
         theme="light"
@@ -254,6 +264,15 @@ describe('MapperFlow: отправка на проверку', () => {
     await waitFor(() =>
       expect((screen.getByLabelText(/Описание/) as HTMLTextAreaElement).value).toBe('Широкая дверь, есть поручни'),
     );
+    // Доступность и раковину помощник тоже ставит по фото, с отметкой.
+    const access = within(screen.getByRole('group', { name: 'Доступен на коляске' }));
+    expect(access.getByRole('button', { name: 'Да' }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(screen.getByRole('group', { name: 'Можно помыть руки' })).getByRole('button', { name: 'Да' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getAllByText('по фото').length).toBeGreaterThanOrEqual(3);
+    // Человек ответил сам: отметка «по фото» с этого ответа уходит.
+    const before = screen.getAllByText('по фото').length;
+    await user.click(access.getByRole('button', { name: 'Частично' }));
+    expect(screen.getAllByText('по фото').length).toBe(before - 1);
   });
 
   it('отказ сервера: причина на экране, успеха нет, можно повторить', async () => {
@@ -346,10 +365,10 @@ describe('MapperFlow: отправка на проверку', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Не удалось отправить');
     expect(screen.getByRole('button', { name: /Повторить отправку/ })).toBeTruthy();
   });
-  it('неудачный кадр не блокирует: подсказка строкой, после выбора категории карточка уходит', async () => {
+  it('неудачный кадр не блокирует: помощник говорит строкой, после выбора категории карточка уходит', async () => {
     const user = userEvent.setup();
     const submit = vi.fn().mockResolvedValue({ placeId: 'p1', storagePath: 'p1/facade.jpg', place: {} });
-    const blind: AssistantEyes = { look: async () => ({ name: null, category: null, subtype: null, stepsVisible: null, ramp: null, stepHeightCm: null, doorWidthCm: null }) };
+    const blind: AssistantEyes = { look: async () => ({ stepsVisible: null, ramp: null, stepHeightCm: null, doorWidthCm: null }) };
     render(
       <MapperFlow
         theme="light"
@@ -367,15 +386,136 @@ describe('MapperFlow: отправка на проверку', () => {
     const send = screen.getByRole('button', { name: /Всё верно, отправить/ });
     expect((send as HTMLButtonElement).disabled).toBe(false);
 
-    // Без категории сервер карточку не примет: открывается выбор, отказа нет.
+    // Без категории сервер карточку не примет: помощник просит выбрать, отказа нет.
     await user.click(send);
     expect(submit).not.toHaveBeenCalled();
-    await user.click(await screen.findByRole('button', { name: 'Еда и напитки' }));
+    expect(screen.getByText('Выберите, что это за место, и карточка уйдёт.')).toBeTruthy();
+    expect(screen.getByText('Без этого карточка не уйдёт.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Еда и напитки' }));
     await user.click(screen.getByRole('button', { name: /Всё верно, отправить/ }));
 
     await screen.findByText(/на проверке/);
     // Названия нет: карточка уходит под именем категории.
     expect(submit.mock.calls[0][0]).toMatchObject({ name: 'Еда и напитки', category: 'food' });
+  });
+
+  it('помощник не ответил на снимок: анкета остаётся рабочей, человек заполняет сам', async () => {
+    const user = userEvent.setup();
+    const submit = vi.fn().mockResolvedValue({ placeId: 'p1', storagePath: 'p1/facade.jpg', place: {} });
+    const broken: AssistantEyes = { look: async () => Promise.reject(new Error('down')) };
+    render(
+      <MapperFlow
+        theme="light"
+        getCenter={() => ({ lat: 43, lng: 41 })}
+        eyes={broken}
+        submit={submit}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+        onOpenDay={vi.fn()}
+        onAnother={vi.fn()}
+      />,
+    );
+    await user.upload(document.querySelector('input[capture]') as HTMLInputElement, photo);
+    await screen.findByText(/Не получилось разобрать снимок/);
+    await user.click(screen.getByRole('button', { name: 'Магазины' }));
+    await user.click(screen.getByRole('button', { name: /Всё верно, отправить/ }));
+    await screen.findByText(/на проверке/);
+    expect(submit.mock.calls[0][0]).toMatchObject({ category: 'shops', stepsCount: null });
+  });
+
+  it('под снимком первым стоит выбор «что это за место»: по фото помощник его не угадывает', async () => {
+    const user = userEvent.setup();
+    setup(vi.fn());
+    await walkToPhoto(user);
+
+    // Помощник сам сказал, что увидел, в своей строке.
+    expect(screen.getByText('Вижу две ступени, пандуса нет.')).toBeTruthy();
+    expect(screen.getByText('Выберите, что это за место')).toBeTruthy();
+    const cats = within(screen.getByRole('group', { name: 'Категория' }));
+    expect(cats.getAllByRole('button')).toHaveLength(11);
+    expect((screen.getByLabelText(/Название/) as HTMLInputElement).value).toBe('');
+
+    // Один тап выбирает категорию: список сворачивается, раскрываются типы.
+    await user.click(cats.getByRole('button', { name: 'Здоровье' }));
+    expect(screen.queryByRole('group', { name: 'Категория' })).toBeNull();
+    expect(within(screen.getByRole('group', { name: 'Тип объекта' })).getByRole('button', { name: 'Аптека' })).toBeTruthy();
+
+    // Категорию можно сменить: тип при этом сбрасывается.
+    await user.click(within(screen.getByRole('group', { name: 'Тип объекта' })).getByRole('button', { name: 'Аптека' }));
+    await user.click(screen.getByRole('button', { name: /Категория: Здоровье/ }));
+    await user.click(within(screen.getByRole('group', { name: 'Категория' })).getByRole('button', { name: 'Еда и напитки' }));
+    expect(screen.queryByRole('button', { name: 'Аптека' })).toBeNull();
+    expect(within(screen.getByRole('group', { name: 'Тип объекта' })).getByRole('button', { name: 'Кафе' }).getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('выбранное человеком, пока помощник смотрит снимок, ответ помощника не затирает', async () => {
+    const user = userEvent.setup();
+    let answer: (draft: Awaited<ReturnType<AssistantEyes['look']>>) => void = () => undefined;
+    const slow: AssistantEyes = { look: () => new Promise((resolve) => (answer = resolve)) };
+    const submit = vi.fn().mockResolvedValue({ placeId: 'p1', storagePath: 'p1/facade.jpg', place: {} });
+    render(
+      <MapperFlow
+        theme="light"
+        getCenter={() => ({ lat: 43, lng: 41 })}
+        eyes={slow}
+        submit={submit}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+        onOpenDay={vi.fn()}
+        onAnother={vi.fn()}
+      />,
+    );
+    await user.upload(document.querySelector('input[capture]') as HTMLInputElement, photo);
+    await screen.findByText('Смотрю снимок…');
+    await user.click(screen.getByRole('button', { name: 'Магазины' }));
+    await user.click(within(screen.getByRole('group', { name: 'Ступени' })).getByRole('button', { name: 'Больше' }));
+
+    answer({ stepsVisible: 4, ramp: 'none', stepHeightCm: 15, doorWidthCm: 90, say: 'Вижу четыре ступени.' });
+    await screen.findByText('Вижу четыре ступени.');
+    // Ступени человек поставил сам, остальное помощник дописал.
+    expect(within(screen.getByRole('group', { name: 'Ступени' })).getByText('1')).toBeTruthy();
+    expect((screen.getByLabelText(/Ширина двери, см/) as HTMLInputElement).value).toBe('90');
+    expect(screen.getByRole('button', { name: /Категория: Магазины/ })).toBeTruthy();
+  });
+
+  it('замечание о входе: помощник записывает по снимку, человек правит, в карточку уходит итог', async () => {
+    const user = userEvent.setup();
+    const submit = vi.fn().mockResolvedValue({ placeId: 'p1', storagePath: 'p1/facade.jpg', place: {}, entranceNoteSaved: true });
+    const noting: AssistantEyes = {
+      look: async () => ({ stepsVisible: 1, ramp: 'none', stepHeightCm: 4, doorWidthCm: null, notes: ['справа труба у порога'] }),
+    };
+    render(
+      <MapperFlow
+        theme="light"
+        getCenter={() => ({ lat: 43, lng: 41 })}
+        eyes={noting}
+        submit={submit}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+        onOpenDay={vi.fn()}
+        onAnother={vi.fn()}
+      />,
+    );
+    await user.upload(document.querySelector('input[capture]') as HTMLInputElement, photo);
+    const note = (await screen.findByLabelText(/Замечание о входе/)) as HTMLTextAreaElement;
+    await waitFor(() => expect(note.value).toBe('справа труба у порога.'));
+    await user.type(note, ' Звонок слева.');
+    await user.click(screen.getByRole('button', { name: 'Магазины' }));
+    await user.click(screen.getByRole('button', { name: /Всё верно, отправить/ }));
+    await screen.findByText(/на проверке/);
+    expect(submit.mock.calls[0][0]).toMatchObject({ entranceNote: 'справа труба у порога. Звонок слева.' });
+    expect(screen.queryByText(/Замечание о входе не сохранилось/)).toBeNull();
+  });
+
+  it('замечание о входе сервер не взял: об этом сказано на экране', async () => {
+    const user = userEvent.setup();
+    const submit = vi.fn().mockResolvedValue({ placeId: 'p1', storagePath: 'p1/facade.jpg', place: {}, entranceNoteSaved: false });
+    setup(submit);
+    await walkToData(user);
+    await user.type(screen.getByLabelText(/Замечание о входе/), 'Крутой подъём к двери');
+    await user.click(screen.getByRole('button', { name: /Всё верно, отправить/ }));
+    await screen.findByText(/на проверке/);
+    expect(screen.getByText(/Замечание о входе не сохранилось/)).toBeTruthy();
   });
 
   it('цвет метки идёт за данными входа, пока человек не выбрал сам', async () => {
@@ -401,11 +541,21 @@ describe('MapperFlow: отправка на проверку', () => {
   });
 });
 
-type Guide = typeof guideAssistant;
+type Ask = typeof askAssistantV1;
 
-/** Мастер с подменённым помощником: слова человека, разговор с камерой. */
+const fill = (field: string, value: string | number) => ({ field, value, kind: 'fill' as const, source: 'message' as const });
+const said = (say: string, proposals: AssistantV1Response['proposals'] = [], notes: string[] = []): AssistantV1Response => ({
+  v: 1,
+  status: proposals.length > 0 ? 'ok' : 'unclear',
+  say,
+  proposals,
+  notes,
+  next: null,
+});
+
+/** Экран с подменённым помощником: слова человека, разговор с камерой. */
 function setupGuided(
-  guide: Guide,
+  ask: Ask,
   live: { liveToken?: typeof fetchLiveToken; liveStart?: typeof startLive; canLive?: boolean } = {},
 ) {
   const submit = vi.fn().mockResolvedValue({ placeId: 'p1', storagePath: 'p1/facade.jpg', place: {}, toiletPhotosSaved: 0 });
@@ -415,7 +565,7 @@ function setupGuided(
       getCenter={() => ({ lat: 43, lng: 41 })}
       eyes={eyes}
       submit={submit}
-      guide={guide}
+      ask={ask}
       {...live}
       onClose={vi.fn()}
       onSaved={vi.fn()}
@@ -426,15 +576,15 @@ function setupGuided(
   return { submit };
 }
 
-describe('MapperFlow: помощник внутри шагов', () => {
+describe('MapperFlow: помощник в строке', () => {
   afterEach(() => {
     cleanup();
     window.localStorage.clear();
   });
 
-  it('полоса помощника есть до снимка и после, отдельного окна нет', async () => {
+  it('строка помощника есть до снимка и после, отдельного окна нет', async () => {
     const user = userEvent.setup();
-    setupGuided(vi.fn<Guide>());
+    setupGuided(vi.fn<Ask>());
 
     expect(screen.getByLabelText('Помощник')).toBeTruthy();
     await walkToData(user);
@@ -445,21 +595,28 @@ describe('MapperFlow: помощник внутри шагов', () => {
     expect(screen.queryByRole('button', { name: 'Камера и голос' })).toBeNull();
   });
 
-  it('названное словами ложится в поля шага и уходит как замер от человека', async () => {
+  it('названное словами ложится в поля и уходит как замер от человека', async () => {
     const user = userEvent.setup();
-    const guide = vi.fn<Guide>().mockResolvedValue({
-      reply: 'Записал: 3 ступени по 12 см, дверь 90 см.',
-      patch: { steps: 3, step_height_cm: 12, door_width_cm: 90, ramp: 'portable_available' },
-    });
-    const { submit } = setupGuided(guide);
+    const ask = vi
+      .fn<Ask>()
+      .mockResolvedValue(
+        said('Записал: 3 ступени по 12 см, дверь 90 см.', [
+          fill('steps', 3),
+          fill('step_height_cm', 12),
+          fill('door_width_cm', 90),
+          fill('ramp', 'portable_available'),
+        ]),
+      );
+    const { submit } = setupGuided(ask);
 
     await walkToData(user);
     await user.type(screen.getByLabelText('Помощник'), 'три ступени по 12, дверь 90, пандус приставной{Enter}');
     await screen.findByText('Записал: 3 ступени по 12 см, дверь 90 см.');
 
-    // Помощник видит, что уже стоит в карточке.
-    expect(guide.mock.calls[0][1]).toBe(2);
-    expect(guide.mock.calls[0][2]).toMatchObject({ name: 'Аптека «Здоровье»', category: 'health', steps: 2 });
+    // Помощник видит, что уже стоит в анкете, и помнит, что сказал о снимке.
+    expect(ask.mock.calls[0][0]).toMatchObject({ app: 'map', event: 'message' });
+    expect(ask.mock.calls[0][0].form).toMatchObject({ name: 'Аптека «Здоровье»', category: 'health', steps: 2 });
+    expect(ask.mock.calls[0][0].history).toEqual([{ role: 'assistant', text: 'Вижу две ступени, пандуса нет.' }]);
     expect(within(screen.getByRole('group', { name: 'Ступени' })).getByText('3')).toBeTruthy();
     expect((screen.getByLabelText(/Высота ступени, см/) as HTMLInputElement).value).toBe('12');
     expect((screen.getByLabelText(/Ширина двери, см/) as HTMLInputElement).value).toBe('90');
@@ -475,30 +632,68 @@ describe('MapperFlow: помощник внутри шагов', () => {
     });
   });
 
+  it('место можно назвать словами: категория, тип и название ложатся в анкету', async () => {
+    const user = userEvent.setup();
+    const ask = vi
+      .fn<Ask>()
+      .mockResolvedValue(
+        said('Записал: аптека «Здоровье».', [fill('category', 'health'), fill('subtype', 'Аптека'), fill('name', 'Здоровье')]),
+      );
+    const { submit } = setupGuided(ask);
+
+    await walkToPhoto(user);
+    await user.type(screen.getByLabelText('Помощник'), 'это аптека Здоровье{Enter}');
+    await screen.findByText('Записал: аптека «Здоровье».');
+
+    expect(screen.getByRole('button', { name: /Категория: Здоровье/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Аптека', pressed: true })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /Всё верно, отправить/ }));
+    await screen.findByText(/на проверке/);
+    expect(submit.mock.calls[0][0]).toMatchObject({ name: 'Здоровье', category: 'health', subtype: 'Аптека' });
+  });
+
   it('сказанное до снимка важнее того, что помощник прочтёт по фото', async () => {
     const user = userEvent.setup();
-    const guide = vi.fn<Guide>().mockResolvedValue({ reply: 'Записал.', patch: { name: 'Кофейня у моря', steps: 5 } });
-    setupGuided(guide);
+    const ask = vi.fn<Ask>().mockResolvedValue(said('Записал.', [fill('name', 'Кофейня у моря'), fill('steps', 5)]));
+    setupGuided(ask);
 
     await user.type(screen.getByLabelText('Помощник'), 'это кофейня у моря, пять ступеней{Enter}');
     await screen.findByText('Записал.');
-    expect(guide.mock.calls[0][1]).toBe(1);
 
     const camera = document.querySelector('input[capture]') as HTMLInputElement;
     await user.upload(camera, photo);
-    // По фото пришли категория и тип, а название и ступени остались со слов человека.
-    await screen.findByRole('button', { name: 'Аптека', pressed: true });
+    // По фото пришли пандус и слова помощника, а название и ступени остались со слов человека.
+    await screen.findByText('Вижу две ступени, пандуса нет.');
     expect((screen.getByLabelText(/Название/) as HTMLInputElement).value).toBe('Кофейня у моря');
     expect(within(screen.getByRole('group', { name: 'Ступени' })).getByText('5')).toBeTruthy();
   });
 
+  it('замечание со слов уходит в «Замечание о входе»', async () => {
+    const user = userEvent.setup();
+    const ask = vi.fn<Ask>().mockResolvedValue(said('Записал замечание.', [], ['справа труба у порога']));
+    const { submit } = setupGuided(ask);
+
+    await walkToData(user);
+    await user.type(screen.getByLabelText('Помощник'), 'там справа труба у порога{Enter}');
+    await screen.findByText('Записал замечание.');
+    expect((screen.getByLabelText(/Замечание о входе/) as HTMLTextAreaElement).value).toBe('справа труба у порога.');
+    await user.click(screen.getByRole('button', { name: /Всё верно, отправить/ }));
+    await screen.findByText(/на проверке/);
+    expect(submit.mock.calls[0][0]).toMatchObject({ entranceNote: 'справа труба у порога.' });
+  });
+
   it('про туалет и удобства помощник заполняет блок и раскрывает его', async () => {
     const user = userEvent.setup();
-    const guide = vi.fn<Guide>().mockResolvedValue({
-      reply: 'Записал: туалет есть, на коляске частично.',
-      patch: { toilet_accessible: 'partial', toilet_note: 'Поручней нет.', hand_wash: 'yes' },
-    });
-    const { submit } = setupGuided(guide);
+    const ask = vi
+      .fn<Ask>()
+      .mockResolvedValue(
+        said('Записал: туалет есть, на коляске частично.', [
+          fill('toilet_accessible', 'partial'),
+          fill('toilet_note', 'Поручней нет.'),
+          fill('hand_wash', 'yes'),
+        ]),
+      );
+    const { submit } = setupGuided(ask);
 
     await walkToData(user);
     await user.type(screen.getByLabelText('Помощник'), 'туалет есть, поручней нет, руки помыть можно{Enter}');
@@ -522,7 +717,7 @@ describe('MapperFlow: помощник внутри шагов', () => {
       handlers = given;
       return { stop: vi.fn() };
     });
-    const { submit } = setupGuided(vi.fn<Guide>(), {
+    const { submit } = setupGuided(vi.fn<Ask>(), {
       canLive: true,
       liveToken: vi.fn<typeof fetchLiveToken>().mockResolvedValue({ token: 'tok', model: 'm' }),
       liveStart,
