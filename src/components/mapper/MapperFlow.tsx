@@ -885,7 +885,7 @@ export function MapperFlow({
             </div>
             <p className="nf-hint">Поставлено по вашему местоположению. Если пин не у входа, перетащите его.</p>
           </section>
-          <Section n={3} title="Входная группа" />
+          <Section n={3} title="Вход" />
           <section className="nf-card" aria-label="Доступность">
             <span className="nf-label">
               Доступность {light == null && <em className="nf-tag is-ai">предложено</em>}
@@ -1007,7 +1007,37 @@ export function MapperFlow({
             />
           </section>
 
-          <Section n={4} title="В здании" />
+          <Section n={4} title="Приставной пандус" />
+          <section className="nf-card" aria-label="Приставной пандус">
+            <div className="nf-chips" role="group" aria-label="Приставной пандус">
+              {(
+                [
+                  ['portable_available', 'На месте'],
+                  ['portable_on_request', 'По просьбе'],
+                  ['none', 'Нет'],
+                ] as [RampType, string][]
+              ).map(([value, label]) => {
+                const portable = facts.ramp === 'portable_available' || facts.ramp === 'portable_on_request';
+                const pressed = value === 'none' ? facts.ramp != null && !portable : facts.ramp === value;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={pressed}
+                    onClick={() => {
+                      // «Нет» снимает только приставной: постоянный пандус и подъёмник остаются.
+                      if (value === 'none') set({ ramp: portable || facts.ramp == null ? 'none' : facts.ramp });
+                      else set({ ramp: value });
+                    }}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <Section n={5} title="В здании" />
           <section className={`nf-card nf-fold${comfortOpen ? ' is-open' : ''}`}>
             <button
               type="button"
