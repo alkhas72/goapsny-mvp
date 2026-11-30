@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
 import {
   canModerate,
+  countMyPending,
   fetchMapperAccount,
   fetchModerationQueue,
   fetchMySubmissions,
@@ -161,6 +162,26 @@ describe('fetchMySubmissions', () => {
   it('отказ сервера не выдаётся за пустой список', async () => {
     const { supabase } = client({ places: { data: null, error: { message: 'denied' } } });
     await expect(fetchMySubmissions('u1', supabase)).rejects.toThrow('denied');
+  });
+});
+
+describe('countMyPending', () => {
+  it('считает только свои объекты на проверке, строки не тянет', async () => {
+    const { supabase, calls } = client({ places: { count: 3, data: null, error: null } });
+    expect(await countMyPending('u1', supabase)).toBe(3);
+    expect(calls.places).toContainEqual(['select', 'id', { count: 'exact', head: true }]);
+    expect(calls.places).toContainEqual(['eq', 'created_by', 'u1']);
+    expect(calls.places).toContainEqual(['eq', 'moderation_status', 'pending']);
+  });
+
+  it('сервер не назвал число: это ноль', async () => {
+    const { supabase } = client({ places: { count: null, data: null, error: null } });
+    expect(await countMyPending('u1', supabase)).toBe(0);
+  });
+
+  it('отказ сервера не выдаётся за ноль', async () => {
+    const { supabase } = client({ places: { count: null, data: null, error: { message: 'denied' } } });
+    await expect(countMyPending('u1', supabase)).rejects.toThrow('denied');
   });
 });
 

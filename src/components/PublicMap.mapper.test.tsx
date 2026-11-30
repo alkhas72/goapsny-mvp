@@ -33,6 +33,7 @@ vi.mock('../services/moderation', async (importOriginal) => ({
   fetchMapperAccount: vi.fn(),
   fetchModerationQueue: vi.fn(),
   fetchMySubmissions: vi.fn().mockResolvedValue([]),
+  countMyPending: vi.fn().mockResolvedValue(0),
 }));
 
 vi.mock('./map/MapLibreMap', () => ({ MapLibreMap: () => <div data-testid="mock-map" /> }));
@@ -50,7 +51,7 @@ vi.mock('./mapper/ModerationQueue', () => ({
   ModerationQueue: () => <div role="dialog" aria-label="Очередь проверки" />,
 }));
 
-import { fetchMapperAccount, fetchModerationQueue } from '../services/moderation';
+import { countMyPending, fetchMapperAccount, fetchModerationQueue } from '../services/moderation';
 import { PublicMap } from './PublicMap';
 
 const SESSION = { user: { id: 'u3', email: 'moderator@example.test' } } as unknown as Session;
@@ -183,6 +184,27 @@ describe('PublicMap, живая оболочка: одна кнопка на к�
     await vi.waitFor(() => expect(fetchMapperAccount).toHaveBeenCalled());
     await user.click(add);
     expect(await screen.findByRole('dialog', { name: 'Новый объект' })).toBeTruthy();
+  });
+
+  // Слово Алхаса 30.11: по числу на кнопке видно, что в кабинете лежат отправленные объекты.
+  it('на кнопке «Кабинет» стоит число своих объектов на проверке', async () => {
+    vi.mocked(countMyPending).mockResolvedValue(3);
+    render(<PublicMap />);
+
+    const cabinet = await screen.findByRole('button', { name: 'Кабинет, на проверке: 3' });
+    expect(cabinet.querySelector('.footer-badge')?.textContent).toBe('3');
+    expect(countMyPending).toHaveBeenCalledWith('u3');
+    vi.mocked(countMyPending).mockResolvedValue(0);
+  });
+
+  it('без входа объекты на проверке не считаются и числа нет', async () => {
+    auth.session = null;
+    vi.mocked(countMyPending).mockClear();
+    render(<PublicMap />);
+
+    const cabinet = await screen.findByRole('button', { name: 'Кабинет' });
+    expect(cabinet.querySelector('.footer-badge')).toBeNull();
+    expect(countMyPending).not.toHaveBeenCalled();
   });
 
   it('без входа центральная кнопка сначала ведёт ко входу', async () => {

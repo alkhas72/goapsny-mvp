@@ -28,6 +28,7 @@ import {
 } from '../services/publicAuth';
 import {
   canModerate,
+  countMyPending,
   fetchMapperAccount,
   fetchModerationQueue,
   type MapperAccount,
@@ -124,6 +125,9 @@ export function PublicMap() {
   // Идентификатор вошедшего: к нему привязаны объекты, ждущие отправки на устройстве.
   const [authUserId, setAuthUserId] = useState<string | null>(null);
   const [waitingCount, setWaitingCount] = useState(0);
+  // Свои объекты на проверке: число на кнопке «Кабинет».
+  const [reviewCount, setReviewCount] = useState(0);
+  const [reviewTick, setReviewTick] = useState(0);
   const [outboxNote, setOutboxNote] = useState<string | null>(null);
   const [pendingAddAfterAuth, setPendingAddAfterAuth] = useState(false);
   // Путь картографа: куда вести после входа и кто вошёл.
@@ -201,7 +205,10 @@ export function PublicMap() {
         .then((result) => {
           if (cancelled) return;
           setWaitingCount(result.left.length);
-          if (result.sent > 0) setOutboxNote(`Ушло на проверку: ${result.sent}`);
+          if (result.sent > 0) {
+            setOutboxNote(`Ушло на проверку: ${result.sent}`);
+            setReviewTick((n) => n + 1);
+          }
         })
         .catch(() => undefined);
     };
@@ -228,7 +235,23 @@ export function PublicMap() {
     };
   }, [mapperEnabled, authUserId, mapperOpen, dayOpen]);
 
+  // Сколько своих объектов на проверке. Пересчитывается при входе, при возврате
+  // на карту из шагов, кабинета и очереди и когда отложенное ушло само.
+  useEffect(() => {
+    if (!mapperEnabled || !authUserId || mapperOpen || dayOpen || queueOpen) return;
+    let cancelled = false;
+    void countMyPending(authUserId)
+      .then((count) => {
+        if (!cancelled) setReviewCount(count);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [mapperEnabled, authUserId, mapperOpen, dayOpen, queueOpen, reviewTick]);
+
   const shownWaiting = authUserId ? waitingCount : 0;
+  const shownReview = authUserId ? reviewCount : 0;
 
   // После выхода прежний профиль не показывается, даже пока состояние не сброшено.
   const shownAccount = authEmail ? account : null;
@@ -604,7 +627,11 @@ export function PublicMap() {
         </button>
       )}
 
-      <MapFooter onCabinet={handleCabinet} waiting={livingSkin && mapperEnabled ? shownWaiting : 0} />
+      <MapFooter
+        onCabinet={handleCabinet}
+        review={livingSkin && mapperEnabled ? shownReview : 0}
+        waiting={livingSkin && mapperEnabled ? shownWaiting : 0}
+      />
 
       {outboxNote && (
         <div className="public-toast" role="status">

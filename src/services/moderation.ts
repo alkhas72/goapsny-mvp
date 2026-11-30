@@ -134,6 +134,20 @@ export async function fetchMySubmissions(
   }));
 }
 
+/** Сколько своих объектов человека сейчас на проверке: число на кнопке «Кабинет». */
+export async function countMyPending(
+  userId: string,
+  supabase: SupabaseClient = getSupabaseClient(),
+): Promise<number> {
+  const { count, error } = await supabase
+    .from('places')
+    .select('id', { count: 'exact', head: true })
+    .eq('created_by', userId)
+    .eq('moderation_status', 'pending');
+  if (error) throw fail('Не удалось посчитать объекты на проверке', error);
+  return count ?? 0;
+}
+
 /** Очередь проверки: старые сверху, чтобы никто не ждал дольше остальных. */
 export async function fetchModerationQueue(
   supabase: SupabaseClient = getSupabaseClient(),
