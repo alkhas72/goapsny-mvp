@@ -327,11 +327,13 @@ describe('PublicMap integration', () => {
     await renderLoadedMap();
     await user.click(screen.getByRole('button', { name: /меню/i }));
 
-    const card = screen.getByRole('link', { name: /приставные пандусы/i });
+    const card = screen.getByRole('link', { name: /мобильный пандус/i });
     const url = new URL(card.getAttribute('href') ?? '');
     expect(url.origin).toBe('https://goapsny-stopgap.vercel.app');
     expect(url.searchParams.get('measure')).toBe('1');
     expect(url.searchParams.get('mode')).toBe('wizard');
+    // Отдельное приложение открывается своим окном, карта остаётся (Алхас 30.11).
+    expect(card.getAttribute('target')).toBe('_blank');
     // Заглушек и слоя замеров в карте больше нет.
     expect(screen.queryByText(/скоро/i)).toBeNull();
     expect(screen.queryByText(/вход для волонтёров/i)).toBeNull();

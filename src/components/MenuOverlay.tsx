@@ -101,7 +101,7 @@ export function MenuOverlay({
               >
                 <Ruler size={22} aria-hidden="true" />
                 <span className="menu-layer-text">
-                  Приставные пандусы
+                  Мобильный пандус
                   <span className="menu-layer-note">Замер входа и заявка. Отдельное приложение</span>
                 </span>
                 <ChevronRight size={20} aria-hidden="true" className="menu-layer-go" />
