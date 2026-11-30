@@ -793,7 +793,7 @@ export function MapperFlow({
             )}
           </div>
 
-          <Section n={2} title="Место" headRef={placeHeadRef} />
+          <Section n={2} title="Локация" headRef={placeHeadRef} />
           <section ref={whatRef} className={`nf-card nf-what${facts.category ? '' : ' is-ask'}`} aria-label="Что это">
             <span className="nf-label">{choosing ? 'Выберите, что это за место' : 'Категория'}</span>
             {choosing ? (
@@ -869,7 +869,50 @@ export function MapperFlow({
             />
           </section>
 
-          <Section n={3} title="Вход" />
+          <section className="nf-card" aria-label="Место на карте">
+            <span className="nf-label">Место на карте</span>
+            <div className="nf-map">
+              {point ? (
+                <MapLibreMap
+                  places={[]}
+                  selectedPlaceId={null}
+                  theme={theme}
+                  dragMode={{ lat: point.lat, lng: point.lng, onChange: (lat, lng) => setPoint({ lat, lng }) }}
+                />
+              ) : (
+                <p className="nf-hint">Определяем место…</p>
+              )}
+            </div>
+            <p className="nf-hint">Поставлено по вашему местоположению. Если пин не у входа, перетащите его.</p>
+          </section>
+          <Section n={3} title="Входная группа" />
+          <section className="nf-card" aria-label="Доступность">
+            <span className="nf-label">
+              Доступность {light == null && <em className="nf-tag is-ai">предложено</em>}
+            </span>
+            <div className="nf-lights" role="group" aria-label="Доступность">
+              {(['green', 'yellow', 'red'] as const).map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  className={`nf-light is-${s}`}
+                  aria-pressed={chosen === s}
+                  aria-label={STATUS_CARD[s].title}
+                  onClick={() => setLight(s)}
+                >
+                  <span className="nf-dot" aria-hidden="true" />
+                  {STATUS_CARD[s].short}
+                </button>
+              ))}
+            </div>
+            {chosen && (
+              <p className="nf-hint">
+                {chosen === suggestion.status ? suggestion.reason : STATUS_CARD[chosen].text}
+                {suggestion.unchecked.length > 0 && ` · не проверено: ${suggestion.unchecked.join(', ')}`}
+              </p>
+            )}
+          </section>
+
           <section className="nf-card" aria-label="Вход">
             <div className="nf-row2">
               <div>
@@ -964,35 +1007,7 @@ export function MapperFlow({
             />
           </section>
 
-          <Section n={4} title="Доступность" />
-          <section className="nf-card" aria-label="Доступность">
-            <span className="nf-label">
-              Доступность {light == null && <em className="nf-tag is-ai">предложено</em>}
-            </span>
-            <div className="nf-lights" role="group" aria-label="Доступность">
-              {(['green', 'yellow', 'red'] as const).map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  className={`nf-light is-${s}`}
-                  aria-pressed={chosen === s}
-                  aria-label={STATUS_CARD[s].title}
-                  onClick={() => setLight(s)}
-                >
-                  <span className="nf-dot" aria-hidden="true" />
-                  {STATUS_CARD[s].short}
-                </button>
-              ))}
-            </div>
-            {chosen && (
-              <p className="nf-hint">
-                {chosen === suggestion.status ? suggestion.reason : STATUS_CARD[chosen].text}
-                {suggestion.unchecked.length > 0 && ` · не проверено: ${suggestion.unchecked.join(', ')}`}
-              </p>
-            )}
-          </section>
-
-          <Section n={5} title="Туалет и удобства" />
+          <Section n={4} title="В здании" />
           <section className={`nf-card nf-fold${comfortOpen ? ' is-open' : ''}`}>
             <button
               type="button"
@@ -1098,23 +1113,6 @@ export function MapperFlow({
             )}
           </section>
 
-          <Section n={6} title="На карте" />
-          <section className="nf-card" aria-label="Место на карте">
-            <span className="nf-label">Место на карте</span>
-            <div className="nf-map">
-              {point ? (
-                <MapLibreMap
-                  places={[]}
-                  selectedPlaceId={null}
-                  theme={theme}
-                  dragMode={{ lat: point.lat, lng: point.lng, onChange: (lat, lng) => setPoint({ lat, lng }) }}
-                />
-              ) : (
-                <p className="nf-hint">Определяем место…</p>
-              )}
-            </div>
-            <p className="nf-hint">Поставлено по вашему местоположению. Если пин не у входа, перетащите его.</p>
-          </section>
         </div>
       )}
 
