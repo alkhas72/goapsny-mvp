@@ -3495,8 +3495,17 @@ button.nf-cell {
 .map-tour {
   position: fixed;
   inset: 0;
-  z-index: 1000;
+  z-index: 10000;
   cursor: pointer;
+}
+
+/* Окно кружка открыто: карту не затемняем, название — плашкой сверху. */
+.map-name-tag.is-banner {
+  top: calc(16px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  background: #eaf372;
+  color: #161817;
 }
 
 .map-tour-ring {

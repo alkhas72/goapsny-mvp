@@ -2,7 +2,7 @@ import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MapLibreMap } from './map/MapLibreMap';
 import { MapHeader } from './MapHeader';
 import { MapFooter } from './MapFooter';
-import { ControlNameTips, MapTour, hasSeenTour } from './MapTour';
+import { ControlNameTips, MapTour, hasSeenTour, type TourShow } from './MapTour';
 import { MapFilters } from './MapFilters';
 import { MenuOverlay } from './MenuOverlay';
 import { PlaceSheet, type PlaceSheetState } from './PlaceSheet';
@@ -446,6 +446,35 @@ export function PublicMap() {
     setAuthOpen(true);
   }, [accountFailed, authEmail, mapperEnabled, requestMapperSignIn]);
 
+  // Знакомство: кружок на шаге открывается по-настоящему и показывает своё.
+  const tourShow = useCallback(
+    (show: TourShow) => {
+      if (show === 'place') {
+        const first = visiblePlaces[0];
+        if (first) void openPlaceSheet(first.id);
+      } else if (show === 'search') setFiltersOpen(true);
+      else if (show === 'menu') setMenuOpen(true);
+      else if (show === 'view') {
+        const toggle = document.querySelector<HTMLButtonElement>('.map-view-controls:not(.is-open) .map-view-toggle');
+        toggle?.click();
+      } else if (show === 'add') handleMenuAddLocation();
+      else if (show === 'cabinet') handleCabinet();
+    },
+    [handleCabinet, handleMenuAddLocation, openPlaceSheet, visiblePlaces],
+  );
+
+  const tourHide = useCallback(() => {
+    setMenuOpen(false);
+    setFiltersOpen(false);
+    closeSheet();
+    setAuthOpen(false);
+    setAddOpen(false);
+    setPendingAddAfterAuth(false);
+    setPendingMapperAfterAuth(null);
+    setMapperScreen(null);
+    document.querySelector<HTMLButtonElement>('.map-view-controls.is-open .map-view-toggle')?.click();
+  }, [closeSheet]);
+
   const handleAuthVerified = useCallback(() => {
     setAuthOpen(false);
     if (pendingMapperAfterAuth) {
@@ -679,9 +708,7 @@ export function PublicMap() {
         </div>
       )}
       <ControlNameTips />
-      {tourOpen && !menuOpen && !filtersOpen && !authOpen && !addOpen && (
-        <MapTour onDone={() => setTourOpen(false)} />
-      )}
+      {tourOpen && <MapTour onShow={tourShow} onHide={tourHide} onDone={() => setTourOpen(false)} />}
     </div>
   );
 }

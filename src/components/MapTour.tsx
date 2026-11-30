@@ -8,20 +8,24 @@ import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
  * кнопок нет. И потом при каждом нажатии на кружок название снова коротко
  * выезжает рядом, как «GoApsny» у логотипа.
  */
+/** Что показать на шаге знакомства: кружок открывается и показывает своё. */
+export type TourShow = 'add' | 'place' | 'search' | 'menu' | 'view' | 'cabinet';
+
 export interface ControlName {
   selector: string;
   name: string;
+  show?: TourShow;
 }
 
 export const CONTROL_NAMES: ControlName[] = [
-  { selector: '.lv-dome, .public-add-btn', name: 'Добавить место' },
-  { selector: '.map-pin-button', name: 'Место: цвет — доступность' },
-  { selector: '.public-search-btn', name: 'Поиск' },
-  { selector: '.public-top-rail [aria-label="Меню"]', name: 'Меню' },
-  { selector: '.map-view-toggle', name: 'Вид карты' },
+  { selector: '.map-pin-button', name: 'Место: цвет — доступность', show: 'place' },
+  { selector: '.public-search-btn', name: 'Поиск', show: 'search' },
+  { selector: '.public-top-rail [aria-label="Меню"]', name: 'Меню', show: 'menu' },
+  { selector: '.map-view-toggle', name: 'Вид карты', show: 'view' },
   { selector: '.maplibregl-ctrl-group', name: 'Масштаб' },
   { selector: '.gps-locate-btn', name: 'Где я' },
-  { selector: '.footer-cabinet-btn', name: 'Кабинет' },
+  { selector: '.lv-dome, .public-add-btn', name: 'Добавить место', show: 'add' },
+  { selector: '.footer-cabinet-btn', name: 'Кабинет', show: 'cabinet' },
 ];
 
 const STORAGE_KEY = 'goapsny_tour_v1';
@@ -72,14 +76,25 @@ function NameTag({ rect, name }: { rect: Box; name: string }) {
   );
 }
 
-export function MapTour({ items = CONTROL_NAMES, onDone }: { items?: ControlName[]; onDone: () => void }) {
+export function MapTour({
+  items = CONTROL_NAMES,
+  onShow,
+  onHide,
+  onDone,
+}: {
+  items?: ControlName[];
+  onShow?: (show: TourShow) => void;
+  onHide?: () => void;
+  onDone: () => void;
+}) {
   const [index, setIndex] = useState(0);
   const [rect, setRect] = useState<Box | null>(null);
 
   const finish = useCallback(() => {
+    onHide?.();
     markTourSeen();
     onDone();
-  }, [onDone]);
+  }, [onDone, onHide]);
 
   useLayoutEffect(() => {
     if (index >= items.length) {
@@ -93,25 +108,41 @@ export function MapTour({ items = CONTROL_NAMES, onDone }: { items?: ControlName
     }
     const r = target.getBoundingClientRect();
     setRect({ top: r.top, left: r.left, width: r.width, height: r.height });
-  }, [index, items, finish]);
+    const show = items[index].show;
+    if (show && onShow) onShow(show);
+  }, [index, items, finish, onShow]);
 
   if (!rect || index >= items.length) return null;
+  const item = items[index];
   const pad = 6;
+  const next = () => {
+    if (item.show) onHide?.();
+    // Окно закрывается, следующий кружок подсвечивается после его ухода.
+    window.setTimeout(() => setIndex((i) => i + 1), item.show ? 260 : 0);
+  };
 
   return (
     <div
-      className="map-tour"
+      className={`map-tour${item.show ? ' is-showing' : ''}`}
       role="dialog"
       aria-modal="true"
-      aria-label={`Знакомство с картой: ${items[index].name}`}
-      onClick={() => setIndex((i) => i + 1)}
+      aria-label={`Знакомство с картой: ${item.name}`}
+      onClick={next}
     >
-      <div
-        className="map-tour-ring"
-        style={{ top: rect.top - pad, left: rect.left - pad, width: rect.width + pad * 2, height: rect.height + pad * 2 }}
-        aria-hidden="true"
-      />
-      <NameTag key={index} rect={rect} name={items[index].name} />
+      {item.show ? (
+        <span key={index} className="map-name-tag is-banner">
+          {item.name}
+        </span>
+      ) : (
+        <>
+          <div
+            className="map-tour-ring"
+            style={{ top: rect.top - pad, left: rect.left - pad, width: rect.width + pad * 2, height: rect.height + pad * 2 }}
+            aria-hidden="true"
+          />
+          <NameTag key={index} rect={rect} name={item.name} />
+        </>
+      )}
     </div>
   );
 }
