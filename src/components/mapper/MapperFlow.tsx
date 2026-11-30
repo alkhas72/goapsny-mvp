@@ -201,6 +201,16 @@ function PhotoInput({
  * предлагается по данным входа, пока человек не выбрал сам.
  * «Туалет и удобства» свёрнуты и раскрываются по желанию.
  */
+/** Заголовок раздела экрана «Новый объект»: номер и имя (слово Алхаса 30.11). */
+function Section({ n, title, headRef }: { n: number; title: string; headRef?: React.Ref<HTMLHeadingElement> }) {
+  return (
+    <h2 ref={headRef} className="nf-sec">
+      <b aria-hidden="true">{n}</b>
+      {title}
+    </h2>
+  );
+}
+
 export function MapperFlow({
   theme,
   getCenter,
@@ -274,6 +284,8 @@ export function MapperFlow({
   const liveRef = useRef<LivePanelHandle | null>(null);
   const companionRef = useRef<CompanionHandle | null>(null);
   const whatRef = useRef<HTMLElement | null>(null);
+  // Заголовок раздела 2: после первого фото экран сам едет к нему.
+  const placeHeadRef = useRef<HTMLHeadingElement | null>(null);
   // Анкета на сейчас: ответ помощника на снимок не затирает уже заполненное.
   const factsRef = useRef<EntranceFacts>(EMPTY_FACTS);
   const amenitiesRef = useRef<Amenities>(EMPTY_AMENITIES);
@@ -508,6 +520,8 @@ export function MapperFlow({
     photoUrls.current.push(...added.map((a) => a.url));
     setPhotos((p) => [...p, ...added].slice(0, MAX_PHOTOS));
     if (!first) return;
+    // Слово Алхаса 30.11: снял фото — экран сам плавно едет вниз, к тому, что заполнять дальше.
+    setTimeout(() => placeHeadRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 350);
     // Точка ставится, когда снят вход; поставленную человеком не трогаем.
     getBrowserLocation()
       .then((at) => setPoint((now) => now ?? at))
@@ -753,7 +767,8 @@ export function MapperFlow({
       {/* Слово Алхаса 30.11: всё в одном окне с прокруткой, поля видны сразу, и до фото. */}
       {!done && (
         <div className="nf-body nf-one">
-          <div className="nf-pin">
+          <div className={`nf-pin${hasPhoto ? '' : ' is-empty'}`}>
+            {!hasPhoto && <Section n={1} title="Фото" />}
             {hasPhoto ? (
               /* То же фото открывает первая ячейка: для экранного диктора кнопка одна. */
               <button type="button" className="nf-pin-photo" tabIndex={-1} aria-hidden="true" onClick={() => setViewing(0)}>
@@ -778,6 +793,7 @@ export function MapperFlow({
             )}
           </div>
 
+          <Section n={2} title="Место" headRef={placeHeadRef} />
           <section ref={whatRef} className={`nf-card nf-what${facts.category ? '' : ' is-ask'}`} aria-label="Что это">
             <span className="nf-label">{choosing ? 'Выберите, что это за место' : 'Категория'}</span>
             {choosing ? (
@@ -853,6 +869,7 @@ export function MapperFlow({
             />
           </section>
 
+          <Section n={3} title="Вход" />
           <section className="nf-card" aria-label="Вход">
             <div className="nf-row2">
               <div>
@@ -947,6 +964,7 @@ export function MapperFlow({
             />
           </section>
 
+          <Section n={4} title="Доступность" />
           <section className="nf-card" aria-label="Доступность">
             <span className="nf-label">
               Доступность {light == null && <em className="nf-tag is-ai">предложено</em>}
@@ -974,6 +992,7 @@ export function MapperFlow({
             )}
           </section>
 
+          <Section n={5} title="Туалет и удобства" />
           <section className={`nf-card nf-fold${comfortOpen ? ' is-open' : ''}`}>
             <button
               type="button"
@@ -1079,6 +1098,7 @@ export function MapperFlow({
             )}
           </section>
 
+          <Section n={6} title="На карте" />
           <section className="nf-card" aria-label="Место на карте">
             <span className="nf-label">Место на карте</span>
             <div className="nf-map">

@@ -3377,8 +3377,41 @@ button.nf-cell {
   padding-left: 12px;
 }
 
+/* До первого фото рамка прежнего размера и не прилипает (30.11). */
+.nf-pin.is-empty {
+  position: static;
+  border-bottom: 0;
+}
+
+/* Разделы экрана «Новый объект» с номерами (слово Алхаса 30.11). */
+.nf-sec {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 0 8px;
+  font: 700 17px/1.2 var(--font-family);
+  color: var(--text-color);
+  scroll-margin-top: calc(var(--nf-shot) + 100px);
+}
+
+.nf-pin .nf-sec {
+  margin-top: 0;
+}
+
+.nf-sec b {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--lime, #eaf372);
+  color: #1b221f;
+  font-size: 15px;
+}
+
 /* До первого фото: пустая рамка на месте снимка открывает камеру (30.11). */
 .nf-pin-photo.is-empty {
+  height: min(52vh, 440px);
   border: 2px dashed var(--border-color);
   background: transparent;
   color: var(--text-secondary);
