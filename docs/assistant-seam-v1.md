@@ -84,10 +84,10 @@
    - В `app: "map"` все предложения выходят с `kind: "fill"`.
    - В `app: "stopgap"` числовые замеры (`hl`, `hr`, `freeWidth`, `width`) **принудительно** выходят с `kind: "hint"` (ориентир под полем; в поле число всегда вводит человек).
 2. **Запрет угадывания по фото и ограничение полей по `photoKind` (решение Арбитра 28.11):**
-   - При `app: "map"`, `event: "photo"`, `photoKind: "entrance"` пропускаются **только физические факты входа**: `steps`, `step_height_cm`, `door_width_cm`, `ramp`. Помощник **не угадывает** `name`, `category`, `subtype` по снимку — место и категорию всегда указывает сам человек (вручную или явно в `event: "message"`).
+   - При `app: "map"`, `event: "photo"`, `photoKind: "entrance"` пропускаются **только физические факты входа**: `steps`, `step_height_cm`, `door_width_cm`, `ramp`. Помощник **не угадывает** `name`, `address`, `category`, `subtype` по снимку — место, адрес и категорию всегда указывает сам человек (вручную или явно в `event: "message"`); предполагаемый адрес по точке на карте приложение считает само, без модели.
    - При `app: "map"`, `event: "photo"`, `photoKind: "toilet"` пропускаются **только** `toilet_note`, `toilet_accessible`, `hand_wash`.
 3. **Строгая фильтрация справочников и пределов:**
-   - `map`: `category` из `CATEGORY_SLUGS`, `subtype` только из `SUBTYPES[category]`, `steps` ∈ `[0, 60]`, `step_height_cm` ∈ `STEP_HEIGHT_RANGE` (отбрасывается при `steps === 0` в ответе или в `form.steps === 0`), `door_width_cm` ∈ `DOOR_WIDTH_RANGE`, `ramp` из `RAMP_TYPES`, `toilet` / `hand_wash` / `accessible_parking` / `elevator` ∈ `["yes", "no"]`, `toilet_accessible` ∈ `["yes", "partial", "no"]`, `toilet_note` ≤ 500 знаков.
+   - `map`: `address` — строка до 200 знаков (только из реплики человека), `category` из `CATEGORY_SLUGS`, `subtype` только из `SUBTYPES[category]`, `steps` ∈ `[0, 60]`, `step_height_cm` ∈ `STEP_HEIGHT_RANGE` (отбрасывается при `steps === 0` в ответе или в `form.steps === 0`), `door_width_cm` ∈ `DOOR_WIDTH_RANGE`, `ramp` из `RAMP_TYPES`, `toilet` / `hand_wash` / `accessible_parking` / `elevator` ∈ `["yes", "no"]`, `toilet_accessible` ∈ `["yes", "partial", "no"]`, `toilet_note` ≤ 500 знаков.
    - `stopgap`: `hl`, `hr` ∈ `[10, 600]` мм; `freeWidth`, `width` ∈ `[300, 3000]` мм.
 4. **Защита от выдумки и пустых ответов:**
    - При `event: "photo"` и `status: "not_entrance"` `proposals` всегда строго `[]`.

@@ -89,6 +89,8 @@ describe('POST /api/assistant (v1) — GoApsny (app: "map")', () => {
               { field: 'name', value: 'Аптека «Здоровье»' },
               { field: 'category', value: 'health' },
               { field: 'subtype', value: 'Аптека' },
+              // Адрес по табличке на снимке тоже домысел: его называет человек или даёт карта.
+              { field: 'address', value: 'Сухум, улица Лакоба, 22' },
               // Физические факты входа — проходят:
               { field: 'steps', value: 1 },
               { field: 'step_height_cm', value: 12.4 },
@@ -205,6 +207,7 @@ describe('POST /api/assistant (v1) — GoApsny (app: "map")', () => {
             say: 'Записал: Аптека Здоровье, 2 ступени, дверь 90 см.',
             proposals: [
               { field: 'name', value: 'Аптека Здоровье' },
+              { field: 'address', value: '  Сухум,   улица Лакоба, 22 ' },
               { field: 'category', value: 'health' },
               { field: 'subtype', value: 'Аптека' },
               { field: 'steps', value: 2 },
@@ -222,9 +225,10 @@ describe('POST /api/assistant (v1) — GoApsny (app: "map")', () => {
         v: 1,
         app: 'map',
         event: 'message',
-        message: 'это аптека Здоровье, две ступени, дверь девяносто',
+        message: 'это аптека Здоровье на Лакоба 22 в Сухуме, две ступени, дверь девяносто',
         form: {
           name: 'Кафе Нартаа',
+          address: 'Сухум, улица Гулиа',
           category: 'food',
           email: 'secret@example.com',
           phone: '+79401234567',
@@ -243,6 +247,7 @@ describe('POST /api/assistant (v1) — GoApsny (app: "map")', () => {
       say: 'Записал: Аптека Здоровье, 2 ступени, дверь 90 см.',
       proposals: [
         { field: 'name', value: 'Аптека Здоровье', kind: 'fill', source: 'message' },
+        { field: 'address', value: 'Сухум, улица Лакоба, 22', kind: 'fill', source: 'message' },
         { field: 'category', value: 'health', kind: 'fill', source: 'message' },
         { field: 'subtype', value: 'Аптека', kind: 'fill', source: 'message' },
         { field: 'steps', value: 2, kind: 'fill', source: 'message' },
@@ -259,6 +264,8 @@ describe('POST /api/assistant (v1) — GoApsny (app: "map")', () => {
     expect(sent.messages.filter((m: { role: string }) => m.role === 'system')).toHaveLength(1);
     expect(sent.messages[1].role).toBe('user');
     expect(sent.messages[1].content).toContain('Кафе Нартаа');
+    // Адрес из анкеты (в том числе подсказанный картой) модель видит и может поправить со слов человека.
+    expect(sent.messages[1].content).toContain('Сухум, улица Гулиа');
   });
 
   it('если в form уже steps = 0, предложенная step_height_cm отбрасывается', async () => {

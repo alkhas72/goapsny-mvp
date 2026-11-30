@@ -68,7 +68,13 @@ const PENDING_ROW = {
   updated_at: '2026-11-23T08:00:00Z',
 };
 
-const NO_AMENITIES = { toiletNote: null, handWash: 'unknown', accessibleParking: 'unknown', elevator: 'unknown' };
+const NO_AMENITIES = {
+  toiletNote: null,
+  handWash: 'unknown',
+  accessibleParking: 'unknown',
+  elevator: 'unknown',
+  addressSource: null,
+};
 
 describe('canModerate', () => {
   it('проверяют только admin и owner', () => {
@@ -97,6 +103,12 @@ describe('mapperFactsFromDetails', () => {
         mapper: { toilet_note: ' Узкая дверь ', hand_wash: 'yes', accessible_parking: 'no', elevator: 'yes' },
       }),
     ).toMatchObject({ toiletNote: 'Узкая дверь', handWash: 'yes', accessibleParking: 'no', elevator: 'yes' });
+  });
+
+  it('читает, откуда адрес: с карты или от человека', () => {
+    expect(mapperFactsFromDetails({ mapper: { address_source: 'map' } }).addressSource).toBe('map');
+    expect(mapperFactsFromDetails({ mapper: { address_source: 'person' } }).addressSource).toBe('person');
+    expect(mapperFactsFromDetails({ mapper: { address_source: 'assistant' } }).addressSource).toBeNull();
   });
 
   it('пустое и мусор превращаются в «не знаю»', () => {
@@ -193,9 +205,11 @@ describe('fetchModerationQueue', () => {
         places: { data: [PENDING_ROW], error: null },
         photos: {
           data: [
+            { place_id: 'p1', storage_path: 'p1/extra-2.jpg', kind: 'extra' },
             { place_id: 'p1', storage_path: 'p1/toilet-2.jpg', kind: 'toilet' },
             { place_id: 'p1', storage_path: 'p1/facade.jpg', kind: 'facade' },
             { place_id: 'p1', storage_path: 'p1/toilet.jpg', kind: 'toilet' },
+            { place_id: 'p1', storage_path: 'p1/extra-1.jpg', kind: 'extra' },
           ],
           error: null,
         },
@@ -213,8 +227,16 @@ describe('fetchModerationQueue', () => {
     expect(createSignedUrl).toHaveBeenCalledWith('p1/facade.jpg', 600);
     // Фото туалета идут в порядке съёмки и не подменяют фото входа.
     expect(queue[0].toiletPhotoUrls).toHaveLength(2);
-    expect(createSignedUrl.mock.calls.map((c) => c[0])).toEqual(['p1/facade.jpg', 'p1/toilet.jpg', 'p1/toilet-2.jpg']);
-    expect(calls.photos).toContainEqual(['in', 'kind', ['facade', 'toilet']]);
+    // Дополнительные фото тоже в порядке съёмки и тоже не подменяют фото входа.
+    expect(queue[0].extraPhotoUrls).toHaveLength(2);
+    expect(createSignedUrl.mock.calls.map((c) => c[0])).toEqual([
+      'p1/facade.jpg',
+      'p1/toilet.jpg',
+      'p1/toilet-2.jpg',
+      'p1/extra-1.jpg',
+      'p1/extra-2.jpg',
+    ]);
+    expect(calls.photos).toContainEqual(['in', 'kind', ['facade', 'toilet', 'extra']]);
     expect(calls.places).toContainEqual(['eq', 'moderation_status', 'pending']);
     expect(calls.places).toContainEqual(['order', 'created_at', { ascending: true }]);
   });

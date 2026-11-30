@@ -765,7 +765,7 @@ describe('MapperFlow: адрес', () => {
 
     await user.click(screen.getByRole('button', { name: /Всё верно, отправить/ }));
     await screen.findByText(/на проверке/);
-    expect(submit.mock.calls[0][0]).toMatchObject({ address: 'Сухум, улица Лакоба, 22' });
+    expect(submit.mock.calls[0][0]).toMatchObject({ address: 'Сухум, улица Лакоба, 22', addressSource: 'map' });
     expect(screen.queryByText(/Не сохранилось/)).toBeNull();
   });
 
@@ -786,7 +786,12 @@ describe('MapperFlow: адрес', () => {
 
     await user.click(screen.getByRole('button', { name: /Всё верно, отправить/ }));
     await screen.findByText(/на проверке/);
-    expect(submit.mock.calls[0][0]).toMatchObject({ address: 'Сухум, Лакоба 22, вход со двора', lat: 43.2964, lng: 40.2582 });
+    expect(submit.mock.calls[0][0]).toMatchObject({
+      address: 'Сухум, Лакоба 22, вход со двора',
+      addressSource: 'person',
+      lat: 43.2964,
+      lng: 40.2582,
+    });
   });
 
   it('пин сдвинут: предложенный адрес пересчитан; стёртый адрес карта предложит снова', async () => {
@@ -816,7 +821,7 @@ describe('MapperFlow: адрес', () => {
     expect(screen.queryByText('по карте')).toBeNull();
     await user.click(screen.getByRole('button', { name: /Всё верно, отправить/ }));
     await screen.findByText(/на проверке/);
-    expect(submit.mock.calls[0][0]).toMatchObject({ address: null });
+    expect(submit.mock.calls[0][0]).toMatchObject({ address: null, addressSource: null });
   });
 
   it('адрес, названный помощнику словами, встаёт в поле без пометки', async () => {

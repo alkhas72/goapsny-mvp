@@ -41,6 +41,8 @@ export interface MapperFacts {
   handWash: YesNoUnknown;
   accessibleParking: YesNoUnknown;
   elevator: YesNoUnknown;
+  /** Откуда адрес: 'map' — подсказан по точке на карте и не правлен человеком. */
+  addressSource: 'map' | 'person' | null;
 }
 
 export interface ModerationCard {
@@ -49,6 +51,8 @@ export interface ModerationCard {
   photoUrl: string | null;
   /** Фото туалета, если волонтёр их снял (до двух). */
   toiletPhotoUrls: string[];
+  /** Фото кроме входа в порядке съёмки (до четырёх). */
+  extraPhotoUrls: string[];
 }
 
 export type ModerationDecision = 'published' | 'hidden';
@@ -82,6 +86,7 @@ export function mapperFactsFromDetails(details: unknown): MapperFacts {
     handWash: yesNoUnknown(mapper?.hand_wash),
     accessibleParking: yesNoUnknown(mapper?.accessible_parking),
     elevator: yesNoUnknown(mapper?.elevator),
+    addressSource: mapper?.address_source === 'map' || mapper?.address_source === 'person' ? mapper.address_source : null,
   };
 }
 
@@ -170,14 +175,17 @@ export async function fetchModerationQueue(
       'place_id',
       placeRows.map((row) => row.id),
     )
-    .in('kind', ['facade', 'toilet']);
+    .in('kind', ['facade', 'toilet', 'extra']);
   if (photosError) throw fail('Не удалось загрузить фото очереди', photosError);
 
   const pathByPlace = new Map<string, string>();
   const toiletByPlace = new Map<string, string[]>();
+  const extraByPlace = new Map<string, string[]>();
   for (const photo of (photos ?? []) as { place_id: string; storage_path: string; kind?: string }[]) {
     if (photo.kind === 'toilet') {
       toiletByPlace.set(photo.place_id, [...(toiletByPlace.get(photo.place_id) ?? []), photo.storage_path]);
+    } else if (photo.kind === 'extra') {
+      extraByPlace.set(photo.place_id, [...(extraByPlace.get(photo.place_id) ?? []), photo.storage_path]);
     } else if (!pathByPlace.has(photo.place_id)) {
       pathByPlace.set(photo.place_id, photo.storage_path);
     }
@@ -199,11 +207,15 @@ export async function fetchModerationQueue(
       // toilet.jpg раньше toilet-2.jpg: порядок, в котором их снимали.
       const toiletPaths = (toiletByPlace.get(row.id) ?? []).sort((a, b) => a.length - b.length);
       const toiletPhotoUrls = (await Promise.all(toiletPaths.map(sign))).filter((u): u is string => !!u);
+      // extra-1.jpg … extra-4.jpg: по имени это и есть порядок съёмки.
+      const extraPaths = (extraByPlace.get(row.id) ?? []).sort();
+      const extraPhotoUrls = (await Promise.all(extraPaths.map(sign))).filter((u): u is string => !!u);
       return {
         place: mapPlaceRow(row, photoUrl ?? undefined),
         facts: mapperFactsFromDetails(row.details),
         photoUrl,
         toiletPhotoUrls,
+        extraPhotoUrls,
       };
     }),
   );

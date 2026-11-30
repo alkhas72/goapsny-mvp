@@ -19,6 +19,7 @@ const TOILET_ACCESS = ['yes', 'partial', 'no'];
 
 const MAP_FORM_KEYS = [
   'name',
+  'address',
   'category',
   'subtype',
   'steps',
@@ -55,6 +56,8 @@ const FALLBACK_SAY = {
 };
 
 const MAX_TURNS = 12;
+/** Столько же знаков принимает поле «Адрес» в приложении и сохранение на сервере. */
+const ADDRESS_MAX = 200;
 const MAX_TEXT = 2000;
 const MAX_NOTES = 5;
 
@@ -144,7 +147,7 @@ function systemPrompt(app, event, photoKind) {
     'Ответь одним объектом json без пояснений:',
     '{"status":"ok"|"unclear","say":"...","proposals":[{"field":"...","value":...}],"notes":["..."],"next":null}',
     'Допустимые поля proposals (ТОЛЬКО то, что человек сам явно назвал):',
-    `name (строка), category (${CATEGORY_SLUGS.join(', ')}), subtype (тип из своей категории),`,
+    `name (строка), address (строка: населённый пункт, улица, дом), category (${CATEGORY_SLUGS.join(', ')}), subtype (тип из своей категории),`,
     `steps (целое 0..60), step_height_cm (см), door_width_cm (см), ramp (${RAMP_TYPES.join(', ')}),`,
     'toilet (yes|no), toilet_accessible (yes|partial|no), toilet_note (строка),',
     'hand_wash (yes|no), accessible_parking (yes|no), elevator (yes|no).',
@@ -160,6 +163,11 @@ function normalizeMapField(field, value, activeCategory) {
   switch (field) {
     case 'name': {
       const s = typeof value === 'string' ? value.trim().slice(0, 120) : '';
+      return s || null;
+    }
+    case 'address': {
+      // Адрес попадает в карточку только со слов человека; по фото его не берём.
+      const s = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, ADDRESS_MAX) : '';
       return s || null;
     }
     case 'category':

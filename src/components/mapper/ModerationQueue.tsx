@@ -214,11 +214,24 @@ export function ModerationQueue({
             ) : (
               <p className="mq-photo is-missing">Фото не загрузилось</p>
             )}
+            {card.extraPhotoUrls.length > 0 && (
+              <div className="mq-extra-photos">
+                {card.extraPhotoUrls.map((url, i) => (
+                  <img key={url} src={url} alt={`Фото ${i + 2}: ${card.place.name}`} />
+                ))}
+              </div>
+            )}
             <h2 className="mq-name">{card.place.name}</h2>
             <p className="mq-sub">
               {category}
               {card.facts.subtype ? ` · ${card.facts.subtype}` : ''}
             </p>
+            {card.place.details.address && (
+              <p className="mq-address">
+                {card.place.details.address}
+                {card.facts.addressSource === 'map' && <em className="nf-tag is-ai">по карте</em>}
+              </p>
+            )}
             <p className={`mq-status is-${card.place.status}`}>
               <span className={`nf-dot is-${card.place.status}`} aria-hidden="true" />
               {STATUS_TITLE[card.place.status]}
@@ -283,6 +296,7 @@ export function ModerationQueue({
                 </div>
               )}
             </dl>
+            {card.place.entranceNotes && <p className="mq-note">Вход: {card.place.entranceNotes}</p>}
             {card.facts.toiletNote && <p className="mq-note">Туалет: {card.facts.toiletNote}</p>}
             {card.toiletPhotoUrls.length > 0 && (
               <div className="mq-extra-photos">

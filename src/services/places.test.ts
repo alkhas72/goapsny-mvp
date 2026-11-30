@@ -59,6 +59,14 @@ describe('mapPlaceRow', () => {
     expect(mapped.details.schema_version).toBe(1);
     expect(mapped.facadePhotoUrl).toBeNull();
   });
+
+  it('адрес берётся из колонки, а у прежних карточек из details', () => {
+    const old = { ...baseRow, details: { schema_version: 1, address: 'Гагра, старый адрес' } };
+    expect(mapPlaceRow(old).details.address).toBe('Гагра, старый адрес');
+    expect(mapPlaceRow({ ...old, address: '  Сухум, улица Гулиа ' }).details.address).toBe('Сухум, улица Гулиа');
+    expect(mapPlaceRow({ ...old, address: '   ' }).details.address).toBe('Гагра, старый адрес');
+    expect(mapPlaceRow({ ...baseRow, details: {}, address: null }).details.address).toBeUndefined();
+  });
 });
 
 describe('publicPlaceFromSubmission', () => {

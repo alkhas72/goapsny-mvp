@@ -307,6 +307,8 @@ describe('submitMapperPlace', () => {
       expect(rpc).toHaveBeenCalledTimes(1);
       expect(rpc.mock.calls[0][1]).toMatchObject({
         p_address: 'Сухум, улица Лакоба, 22',
+        // Источник не назван: адрес считается вписанным человеком.
+        p_address_source: 'person',
         p_entrance_notes: 'Справа труба у порога',
         p_extra_photos: 2,
         p_toilet_photos: 0,
@@ -387,6 +389,16 @@ describe('submitMapperPlace', () => {
         [`${UUID_A}/toilet.jpg`],
       ]);
       expect(result).toMatchObject({ toiletPhotosSaved: 0, extraPhotosSaved: 0, addressSaved: false });
+    });
+
+    it('адрес, подсказанный картой, уходит с источником map; без адреса источника нет', async () => {
+      const { options, rpc } = fakeClient();
+      await submitMapperPlace({ ...INPUT, address: 'Гагра, улица Демерджипа, 10', addressSource: 'map' }, options);
+      expect(rpc.mock.calls[0][1]).toMatchObject({ p_address: 'Гагра, улица Демерджипа, 10', p_address_source: 'map' });
+
+      rpc.mockClear();
+      await submitMapperPlace({ ...INPUT, entranceNote: 'Звонок справа', addressSource: 'map' }, options);
+      expect(rpc.mock.calls[0][1]).toMatchObject({ p_address: null, p_address_source: null });
     });
 
     it('слишком длинный адрес и замечание обрезаются до того, что принимает сервер', async () => {

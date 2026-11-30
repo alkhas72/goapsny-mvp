@@ -674,6 +674,8 @@ export function MapperFlow({
         elevator: amenities.elevator,
         entranceNote: entranceNote.trim() || null,
         address: address.trim() || null,
+        // Подсказанный картой адрес остаётся предположением и для проверяющего.
+        addressSource: address.trim() ? (addressByMap ? 'map' : 'person') : null,
         extraPhotos: extraBlobs,
       };
       // Без сети запрос провисел бы до таймаута: сразу идём в отложенные.

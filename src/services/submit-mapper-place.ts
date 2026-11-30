@@ -49,6 +49,9 @@ export function extraStoragePath(placeId: string, index: number): string {
 /** Кто дал число: прочитано по фото или введено человеком. */
 export type MeasureSource = 'photo' | 'person';
 
+/** Откуда адрес: приложение подсказало по точке на карте или его дал человек. */
+export type AddressSource = 'map' | 'person';
+
 export interface SubmitMapperPlaceInput {
   name: string;
   category: string;
@@ -86,6 +89,8 @@ export interface SubmitMapperPlaceInput {
   entranceNote?: string | null;
   /** Адрес, как его назвал человек или предложила карта: «Сухум, улица Лакоба, 22». */
   address?: string | null;
+  /** Откуда адрес: подсказан по точке на карте и не правлен, или вписан человеком. */
+  addressSource?: AddressSource | null;
   /** До четырёх фото кроме входа, уже приведённые к JPEG. */
   extraPhotos?: Blob[];
 }
@@ -276,7 +281,13 @@ export async function submitMapperPlace(
   const attempts: { params: Record<string, unknown>; level: 0 | 1 | 2 }[] = [];
   if (entranceNote || address || extraPaths.length > 0) {
     attempts.push({
-      params: { ...extendedParams, p_entrance_notes: entranceNote, p_address: address, p_extra_photos: extraPaths.length },
+      params: {
+        ...extendedParams,
+        p_entrance_notes: entranceNote,
+        p_address: address,
+        p_address_source: address ? (input.addressSource ?? 'person') : null,
+        p_extra_photos: extraPaths.length,
+      },
       level: 2,
     });
   }

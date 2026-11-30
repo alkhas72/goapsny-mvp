@@ -2813,6 +2813,16 @@ select.nf-input,
   font-size: 14px;
 }
 
+.mq-address {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  line-height: 1.3;
+}
+
 .mq-status {
   margin: 2px 0;
   display: inline-flex;
@@ -2828,14 +2838,15 @@ select.nf-input,
 }
 
 .mq-extra-photos {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
   margin-top: 8px;
 }
 
 .mq-extra-photos img {
-  width: 96px;
-  height: 96px;
+  width: 100%;
+  aspect-ratio: 1;
   border-radius: 12px;
   object-fit: cover;
 }

@@ -40,9 +40,11 @@ function card(id: string, name: string): ModerationCard {
       handWash: 'unknown',
       accessibleParking: 'unknown',
       elevator: 'unknown',
+      addressSource: null,
     },
     photoUrl: `https://signed/${id}`,
     toiletPhotoUrls: [],
+    extraPhotoUrls: [],
   };
 }
 
@@ -76,6 +78,34 @@ describe('ModerationQueue', () => {
     expect(screen.getByText('приставной, по просьбе')).toBeTruthy();
     expect(screen.getByText('да')).toBeTruthy();
     expect(screen.getByText('не проверено')).toBeTruthy();
+  });
+
+  it('показывает адрес с пометкой «по карте», замечание о входе и все фото', async () => {
+    const full = card('p1', 'Аптека «Здоровье»');
+    full.place.details.address = 'Сухум, улица Гулиа';
+    full.place.entranceNotes = 'Справа труба у порога';
+    full.facts.addressSource = 'map';
+    full.extraPhotoUrls = ['https://signed/p1-2', 'https://signed/p1-3'];
+    setup({ loadQueue: vi.fn().mockResolvedValue([full]) });
+
+    expect(await screen.findByText('Сухум, улица Гулиа')).toBeTruthy();
+    expect(screen.getByText('по карте')).toBeTruthy();
+    expect(screen.getByText('Вход: Справа труба у порога')).toBeTruthy();
+    expect(screen.getAllByRole('img').map((img) => img.getAttribute('alt'))).toEqual([
+      'Фото входа: Аптека «Здоровье»',
+      'Фото 2: Аптека «Здоровье»',
+      'Фото 3: Аптека «Здоровье»',
+    ]);
+  });
+
+  it('адрес, вписанный человеком, идёт без пометки; без адреса строки нет', async () => {
+    const own = card('p1', 'Аптека «Здоровье»');
+    own.place.details.address = 'Сухум, улица Лакоба, 22';
+    own.facts.addressSource = 'person';
+    setup({ loadQueue: vi.fn().mockResolvedValue([own, card('p2', 'Кафе «Пингвин»')]) });
+
+    expect(await screen.findByText('Сухум, улица Лакоба, 22')).toBeTruthy();
+    expect(screen.queryByText('по карте')).toBeNull();
   });
 
   it('публикация убирает карточку из очереди и сообщает наружу', async () => {

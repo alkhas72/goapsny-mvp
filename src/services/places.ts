@@ -3,7 +3,7 @@ import { placeTypeByName } from '../shared/index';
 import { getSupabaseClient, isSupabaseConfigured } from './supabase';
 
 export const PLACE_COLUMNS =
-  'id,name,category,lat,lng,status,steps_count,step_height_cm,ramp_type,door_width_cm,entrance_notes,toilet_exists,toilet_accessible,parking,comment,osm_tags,details,moderation_status,source,created_by,created_at,updated_at';
+  'id,name,category,lat,lng,status,steps_count,step_height_cm,ramp_type,door_width_cm,entrance_notes,address,toilet_exists,toilet_accessible,parking,comment,osm_tags,details,moderation_status,source,created_by,created_at,updated_at';
 
 /** Explicit photo metadata fields for anon read (published parents only). */
 export const PHOTO_COLUMNS = 'id,place_id,storage_path,kind,created_at';
@@ -41,6 +41,8 @@ export interface PlaceRow {
   ramp_type: RampType;
   door_width_cm: number | null;
   entrance_notes: string | null;
+  /** Адрес строкой (колонка с 01.10; картограф пишет её с миграции 30.11). */
+  address?: string | null;
   toilet_exists: YesNoUnknown;
   toilet_accessible: ToiletAccessible;
   parking: YesNoUnknown;
@@ -138,7 +140,8 @@ export function mapPlaceRow(row: PlaceRow, facadePhotoUrl?: string | null): Publ
     osmTags: row.osm_tags ?? {},
     details: {
       schema_version: details.schema_version ?? 1,
-      address: details.address,
+      // Колонка главнее: прежние карточки держали адрес в details.
+      address: row.address?.trim() || details.address,
       elevator: details.elevator,
       verification: details.verification,
       external_links: details.external_links,
