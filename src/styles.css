@@ -3428,18 +3428,44 @@ button.nf-cell {
   margin-top: 8px;
 }
 
-/* Причина, по которой место не определилось. */
+/* Что включить, если место не определилось. */
 .gps-locate-note {
   position: absolute;
-  left: 16px;
-  right: 72px;
+  left: 14px;
+  right: 14px;
   bottom: calc(150px + env(safe-area-inset-bottom, 0px));
-  z-index: 11;
-  padding: 10px 14px;
-  border-radius: 14px;
-  background: rgba(22, 24, 23, 0.9);
+  z-index: 30;
+  padding: 14px 44px 14px 16px;
+  border-radius: 18px;
+  background: rgba(22, 24, 23, 0.94);
   color: #fff;
-  font-size: 14px;
-  line-height: 1.3;
-  pointer-events: none;
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.gps-locate-note b {
+  display: block;
+  margin-bottom: 6px;
+}
+
+.gps-locate-note ol {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.gps-locate-note li + li {
+  margin-top: 4px;
+}
+
+.gps-locate-note-close {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  background: none;
+  color: #fff;
+  font-size: 24px;
+  cursor: pointer;
 }

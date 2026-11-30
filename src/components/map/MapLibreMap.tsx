@@ -2,6 +2,7 @@ import * as maplibregl from 'maplibre-gl';
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useRef, useState } from 'react';
+import { locationHelp, type LocationHelp } from '../../utils/locationHelp';
 import type { AccessibilityStatus } from '../../shared/index';
 import type { Place } from '../../types';
 import { getBrowserLocation } from '../../utils/location';
@@ -215,12 +216,7 @@ export function MapLibreMap({
 
   const [locating, setLocating] = useState(false);
   // Почему не вышло определить место: без строки кнопка молча ничего не делает.
-  const [locateNote, setLocateNote] = useState<string | null>(null);
-  useEffect(() => {
-    if (!locateNote) return;
-    const id = window.setTimeout(() => setLocateNote(null), 6000);
-    return () => window.clearTimeout(id);
-  }, [locateNote]);
+  const [locateHelp, setLocateHelp] = useState<LocationHelp | null>(null);
   const [userLocationActive, setUserLocationActive] = useState(false);
   const [look, setLook] = useState<MapLook>(readLook);
   const styleOptions = {
@@ -443,7 +439,7 @@ export function MapLibreMap({
     }
 
     setLocating(true);
-    setLocateNote(null);
+    setLocateHelp(null);
     try {
       const pos = useBrowserGeolocation
         ? await getBrowserLocation()
@@ -461,11 +457,11 @@ export function MapLibreMap({
       setUserLocationActive(true);
     } catch (error) {
       console.warn('Could not retrieve geolocation on manual trigger', error);
-      const denied = (error as { code?: number } | null)?.code === 1;
-      setLocateNote(
-        denied
-          ? 'Нет доступа к геопозиции. Разрешите её для этого сайта в настройках телефона.'
-          : 'Не удалось определить место. Попробуйте ещё раз.',
+      setLocateHelp(
+        locationHelp(error, {
+          userAgent: typeof navigator === 'undefined' ? '' : navigator.userAgent,
+          inTelegram: !useBrowserGeolocation && telegram.isTelegram(),
+        }),
       );
     } finally {
       setLocating(false);
@@ -501,9 +497,17 @@ export function MapLibreMap({
           </svg>
         </button>
       )}
-      {!dragMode && locateNote && (
+      {!dragMode && locateHelp && (
         <div className="gps-locate-note" role="status">
-          {locateNote}
+          <button type="button" className="gps-locate-note-close" aria-label="Закрыть" onClick={() => setLocateHelp(null)}>
+            ×
+          </button>
+          <b>{locateHelp.title}</b>
+          <ol>
+            {locateHelp.steps.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
         </div>
       )}
     </div>
