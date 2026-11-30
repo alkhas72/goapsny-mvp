@@ -1,21 +1,40 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { Session } from '@supabase/supabase-js';
 
 // Путь картографа в оболочке карты: вход до первого шага, кабинет, очередь проверки.
 
 vi.mock('../services/supabase', () => ({ isSupabaseConfigured: () => true }));
 
+interface Identity {
+  id: string;
+  email: string | null;
+}
+interface AuthState {
+  identity: Identity | null;
+  live: boolean;
+}
+
 const auth = vi.hoisted(() => ({
-  session: null as Session | null,
-  listener: null as ((session: Session | null) => void) | null,
+  /** Кто вошёл к моменту открытия карты. */
+  session: null as Identity | null,
+  /** Сессия прочитана и годна; false — не обновилась из-за связи. */
+  live: true,
+  /** Кого устройство помнит ещё до первого слова о входе. */
+  remembered: null as Identity | null,
+  /** Первое слово о входе ещё не пришло. */
+  silent: false,
+  listener: null as ((state: AuthState) => void) | null,
 }));
 
 vi.mock('../services/publicAuth', () => ({
-  getPublicSession: vi.fn(async () => auth.session),
-  subscribePublicSession: vi.fn((onChange: (session: Session | null) => void) => {
+  rememberedIdentity: vi.fn(() => auth.remembered),
+  subscribePublicAuth: vi.fn((onChange: (state: AuthState) => void) => {
     auth.listener = onChange;
+    if (!auth.silent) {
+      const state: AuthState = { identity: auth.session, live: auth.session ? auth.live : false };
+      void Promise.resolve().then(() => onChange(state));
+    }
     return () => undefined;
   }),
   maskEmailDomain: (email: string) => `${email.slice(0, 1)}***`,
@@ -54,14 +73,19 @@ vi.mock('./mapper/ModerationQueue', () => ({
 import { countMyPending, fetchMapperAccount, fetchModerationQueue } from '../services/moderation';
 import { PublicMap } from './PublicMap';
 
-const SESSION = { user: { id: 'u3', email: 'moderator@example.test' } } as unknown as Session;
+const SESSION: Identity = { id: 'u3', email: 'moderator@example.test' };
+const PROFILE = { id: 'u3', role: 'public_user', karma: 0, karmaStatus: 'pedestrian' };
 
 describe('PublicMap: путь картографа', () => {
   beforeEach(() => {
     window.history.replaceState(null, '', '/?mapper=1');
     auth.session = null;
-    vi.mocked(fetchMapperAccount).mockClear();
+    auth.live = true;
+    auth.remembered = null;
+    auth.silent = false;
+    vi.mocked(fetchMapperAccount).mockReset();
     vi.mocked(fetchModerationQueue).mockClear();
+    vi.mocked(countMyPending).mockClear();
     vi.mocked(fetchMapperAccount).mockResolvedValue(null);
     vi.mocked(fetchModerationQueue).mockResolvedValue([]);
   });
@@ -102,9 +126,8 @@ describe('PublicMap: путь картографа', () => {
     expect(screen.queryByRole('dialog', { name: 'Кабинет' })).toBeNull();
     expect(screen.queryByText(/Войдите, чтобы/)).toBeNull();
 
-    auth.session = SESSION;
-    auth.listener?.(SESSION);
-    vi.mocked(fetchMapperAccount).mockResolvedValue({ id: 'u3', role: 'public_user', karma: 0, karmaStatus: 'pedestrian' });
+    vi.mocked(fetchMapperAccount).mockResolvedValue(PROFILE);
+    act(() => auth.listener?.({ identity: SESSION, live: true }));
     await user.click(screen.getByRole('button', { name: 'Mock verify OTP' }));
     expect(await screen.findByRole('dialog', { name: 'Кабинет' })).toBeTruthy();
     expect(await screen.findByText('Мои объекты')).toBeTruthy();
@@ -112,7 +135,7 @@ describe('PublicMap: путь картографа', () => {
 
   it('вход пропал при открытом кабинете: кабинет закрывается', async () => {
     auth.session = SESSION;
-    vi.mocked(fetchMapperAccount).mockResolvedValue({ id: 'u3', role: 'public_user', karma: 0, karmaStatus: 'pedestrian' });
+    vi.mocked(fetchMapperAccount).mockResolvedValue(PROFILE);
     const user = userEvent.setup();
     render(<PublicMap />);
 
@@ -120,9 +143,69 @@ describe('PublicMap: путь картографа', () => {
     await user.click(await screen.findByRole('button', { name: 'Кабинет' }));
     expect(await screen.findByRole('dialog', { name: 'Кабинет' })).toBeTruthy();
 
-    auth.session = null;
-    auth.listener?.(null);
+    act(() => auth.listener?.({ identity: null, live: false }));
     await vi.waitFor(() => expect(screen.queryByRole('dialog', { name: 'Кабинет' })).toBeNull());
+  });
+
+  // Слово Алхаса 30.11: одного входа достаточно, пока человек сам не вышел.
+  it('человек входил раньше, сессия ещё читается: «Кабинет» открывает кабинет, а не окно входа', async () => {
+    auth.remembered = SESSION;
+    auth.silent = true;
+    const user = userEvent.setup();
+    render(<PublicMap />);
+
+    await user.click(await screen.findByRole('button', { name: 'Кабинет' }));
+    const cabinet = await screen.findByRole('dialog', { name: 'Кабинет' });
+    expect(cabinet.textContent).toContain('Загружаем');
+    expect(screen.queryByRole('button', { name: 'Mock verify OTP' })).toBeNull();
+    // Пока сессия не прочитана, сервер о человеке не спрашиваем.
+    expect(fetchMapperAccount).not.toHaveBeenCalled();
+  });
+
+  it('человек входил раньше, сессия ещё читается: «Добавить объект» открывает шаги сразу', async () => {
+    auth.remembered = SESSION;
+    auth.silent = true;
+    const user = userEvent.setup();
+    render(<PublicMap />);
+
+    await user.click(await screen.findByRole('button', { name: /Добавить объект/ }));
+    expect(await screen.findByRole('dialog', { name: 'Новый объект' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Mock verify OTP' })).toBeNull();
+  });
+
+  it('сессия не обновилась из-за связи: человек остаётся вошедшим, кабинет говорит про связь', async () => {
+    auth.remembered = SESSION;
+    auth.session = SESSION;
+    auth.live = false;
+    const user = userEvent.setup();
+    render(<PublicMap />);
+
+    await user.click(await screen.findByRole('button', { name: 'Кабинет' }));
+    expect(await screen.findByText(/Кабинет не загрузился/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Mock verify OTP' })).toBeNull();
+    expect(fetchMapperAccount).not.toHaveBeenCalled();
+    expect(countMyPending).not.toHaveBeenCalled();
+
+    // Связь вернулась, сессия обновилась: кабинет дочитывается сам.
+    vi.mocked(fetchMapperAccount).mockResolvedValue(PROFILE);
+    act(() => auth.listener?.({ identity: SESSION, live: true }));
+    expect(await screen.findByText('Мои объекты')).toBeTruthy();
+    expect(screen.queryByText(/Кабинет не загрузился/)).toBeNull();
+  });
+
+  it('профиль не загрузился: повторное открытие кабинета читает его заново', async () => {
+    auth.session = SESSION;
+    vi.mocked(fetchMapperAccount).mockRejectedValue(new Error('network'));
+    const user = userEvent.setup();
+    render(<PublicMap />);
+
+    await user.click(await screen.findByRole('button', { name: 'Кабинет' }));
+    expect(await screen.findByText(/Кабинет не загрузился/)).toBeTruthy();
+
+    vi.mocked(fetchMapperAccount).mockResolvedValue(PROFILE);
+    await user.click(screen.getByRole('button', { name: 'Назад' }));
+    await user.click(await screen.findByRole('button', { name: 'Кабинет' }));
+    expect(await screen.findByText('Мои объекты')).toBeTruthy();
   });
 
   it('модератор из кабинета открывает очередь проверки', async () => {
@@ -159,6 +242,9 @@ describe('PublicMap, живая оболочка: одна кнопка на к�
     window.history.replaceState(null, '', '/?mapper=1');
     document.documentElement.dataset.skin = 'living';
     auth.session = SESSION;
+    auth.live = true;
+    auth.remembered = null;
+    auth.silent = false;
     vi.mocked(fetchMapperAccount).mockClear();
     vi.mocked(fetchMapperAccount).mockResolvedValue(null);
     vi.mocked(fetchModerationQueue).mockResolvedValue([]);

@@ -64,8 +64,8 @@ vi.mock('../services/supabase', () => ({
 }));
 
 vi.mock('../services/publicAuth', () => ({
-  getPublicSession: vi.fn().mockResolvedValue(null),
-  subscribePublicSession: vi.fn(() => () => undefined),
+  rememberedIdentity: vi.fn(() => null),
+  subscribePublicAuth: vi.fn(() => () => undefined),
   maskEmailDomain: (email: string) => email,
   signOutPublicUser: vi.fn().mockResolvedValue(undefined),
   requestEmailOtp: vi.fn(),

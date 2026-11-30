@@ -27,8 +27,13 @@ export interface AssistantApiOptions {
 
 async function sessionToken(): Promise<string | null> {
   if (!isSupabaseConfigured()) return null;
-  const { getSupabaseClient } = await import('./supabase');
-  const { data } = await getSupabaseClient().auth.getSession();
+  const [{ getSupabaseClient }, { isAuthRetryableFetchError }] = await Promise.all([
+    import('./supabase'),
+    import('@supabase/supabase-js'),
+  ]);
+  const { data, error } = await getSupabaseClient().auth.getSession();
+  // Сессия есть, но не обновилась из-за связи: это сбой сети, а не «войдите заново».
+  if (!data.session && error && isAuthRetryableFetchError(error)) throw new AssistantApiError('network');
   return data.session?.access_token ?? null;
 }
 

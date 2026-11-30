@@ -16,6 +16,11 @@ import { waitingNote } from './sendError';
 interface MapperDayProps {
   /** Профиль вошедшего; null — ещё грузится или не загрузился. Без входа кабинет не открывается. */
   account: MapperAccount | null;
+  /**
+   * Кто вошёл на этом устройстве. Известен и без профиля: по нему находятся
+   * объекты, ждущие отправки, когда профиль не загрузился из-за связи.
+   */
+  ownerId?: string | null;
   /** Профиль не загрузился. */
   accountFailed?: boolean;
   /** Почта вошедшего, уже скрытая (м***@example.org). */
@@ -59,6 +64,7 @@ function isToday(iso: string): boolean {
  */
 export function MapperDay({
   account,
+  ownerId = null,
   accountFailed = false,
   accountLabel,
   queueCount,
@@ -72,6 +78,8 @@ export function MapperDay({
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [attempt, setAttempt] = useState(0);
   const accountId = account?.id ?? null;
+  // Отложенные объекты лежат на устройстве: их видно и без загруженного профиля.
+  const waitingOwner = ownerId ?? accountId;
   // Объекты, которые сняты, но ещё лежат на устройстве.
   const [waitingItems, setWaitingItems] = useState<OutboxItem[]>([]);
   const [flushing, setFlushing] = useState(false);
@@ -79,10 +87,10 @@ export function MapperDay({
   const [confirmDrop, setConfirmDrop] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!accountId) return;
+    if (!waitingOwner) return;
     let cancelled = false;
     (outbox ?? getMapperOutbox())
-      .list(accountId)
+      .list(waitingOwner)
       .then((list) => {
         if (!cancelled) setWaitingItems(list);
       })
@@ -90,14 +98,14 @@ export function MapperDay({
     return () => {
       cancelled = true;
     };
-  }, [accountId, outbox]);
+  }, [waitingOwner, outbox]);
 
   const sendWaiting = async () => {
-    if (!accountId || flushing) return;
+    if (!waitingOwner || flushing) return;
     setFlushing(true);
     setFlushNote(null);
     try {
-      const result = await (outbox ?? getMapperOutbox()).flush(accountId);
+      const result = await (outbox ?? getMapperOutbox()).flush(waitingOwner);
       setWaitingItems(result.left);
       if (result.sent > 0) {
         setFlushNote(`Ушло на проверку: ${result.sent}`);
@@ -152,6 +160,63 @@ export function MapperDay({
   const onMap = items.filter((item) => item.moderationStatus === 'published').length;
   const waiting = items.filter((item) => item.moderationStatus === 'pending').length;
 
+  const waitingSection = (
+    <>
+      {waitingItems.length > 0 && (
+        <section className="cab-outbox" aria-label="Ждут отправки">
+          <p className="nf-label">
+            <CloudOff size={16} aria-hidden="true" /> Ждут отправки: {waitingItems.length}
+          </p>
+          <ol className="cab-list">
+            {waitingItems.map((item) => (
+              <li key={item.id} className={item.blocked ? 'is-blocked' : ''}>
+                <span className={`nf-dot is-${item.input.status}`} aria-hidden="true" />
+                <span className="cab-name">
+                  {item.input.name}
+                  <small>
+                    {when(item.createdAt)} · {waitingNote(item.reason, item.blocked)}
+                  </small>
+                </span>
+                <button
+                  type="button"
+                  className="cab-drop"
+                  aria-label={
+                    confirmDrop === item.id ? `Точно удалить «${item.input.name}»` : `Удалить «${item.input.name}»`
+                  }
+                  onClick={() => void dropWaiting(item.id)}
+                >
+                  {confirmDrop === item.id ? 'Точно удалить?' : <Trash2 size={18} aria-hidden="true" />}
+                </button>
+              </li>
+            ))}
+          </ol>
+          <p className="nf-hint">
+            Объекты лежат на этом устройстве вместе с фото и уйдут на проверку сами, как только получится.
+          </p>
+          {flushNote && (
+            <p className="nf-hint cab-outbox-note" role="status">
+              {flushNote}
+            </p>
+          )}
+          <button
+            type="button"
+            className="nf-btn is-work"
+            disabled={flushing}
+            aria-busy={flushing}
+            onClick={() => void sendWaiting()}
+          >
+            {flushing ? 'Отправляем…' : 'Отправить сейчас'}
+          </button>
+        </section>
+      )}
+      {waitingItems.length === 0 && flushNote && (
+        <p className="nf-hint cab-outbox-note" role="status">
+          {flushNote}
+        </p>
+      )}
+    </>
+  );
+
   return createPortal(
     <div className="nf-screen" role="dialog" aria-modal="true" aria-label="Кабинет">
       <header className="nf-top is-final">
@@ -166,6 +231,7 @@ export function MapperDay({
             <p className="nf-hint" role="status">
               {accountFailed ? 'Кабинет не загрузился. Проверьте связь и откройте его ещё раз.' : 'Загружаем…'}
             </p>
+            {waitingSection}
             {accountFailed && (
               <button type="button" className="cab-signout" onClick={onSignOut}>
                 Выйти{accountLabel ? ` · ${accountLabel}` : ''}
@@ -226,58 +292,7 @@ export function MapperDay({
               </div>
             </div>
 
-            {waitingItems.length > 0 && (
-              <section className="cab-outbox" aria-label="Ждут отправки">
-                <p className="nf-label">
-                  <CloudOff size={16} aria-hidden="true" /> Ждут отправки: {waitingItems.length}
-                </p>
-                <ol className="cab-list">
-                  {waitingItems.map((item) => (
-                    <li key={item.id} className={item.blocked ? 'is-blocked' : ''}>
-                      <span className={`nf-dot is-${item.input.status}`} aria-hidden="true" />
-                      <span className="cab-name">
-                        {item.input.name}
-                        <small>
-                          {when(item.createdAt)} · {waitingNote(item.reason, item.blocked)}
-                        </small>
-                      </span>
-                      <button
-                        type="button"
-                        className="cab-drop"
-                        aria-label={
-                          confirmDrop === item.id ? `Точно удалить «${item.input.name}»` : `Удалить «${item.input.name}»`
-                        }
-                        onClick={() => void dropWaiting(item.id)}
-                      >
-                        {confirmDrop === item.id ? 'Точно удалить?' : <Trash2 size={18} aria-hidden="true" />}
-                      </button>
-                    </li>
-                  ))}
-                </ol>
-                <p className="nf-hint">
-                  Объекты лежат на этом устройстве вместе с фото и уйдут на проверку сами, как только получится.
-                </p>
-                {flushNote && (
-                  <p className="nf-hint cab-outbox-note" role="status">
-                    {flushNote}
-                  </p>
-                )}
-                <button
-                  type="button"
-                  className="nf-btn is-work"
-                  disabled={flushing}
-                  aria-busy={flushing}
-                  onClick={() => void sendWaiting()}
-                >
-                  {flushing ? 'Отправляем…' : 'Отправить сейчас'}
-                </button>
-              </section>
-            )}
-            {waitingItems.length === 0 && flushNote && (
-              <p className="nf-hint cab-outbox-note" role="status">
-                {flushNote}
-              </p>
-            )}
+            {waitingSection}
 
             <p className="nf-label">Мои объекты</p>
             {state === 'loading' && <p className="nf-hint">Загружаем…</p>}

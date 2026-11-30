@@ -164,6 +164,36 @@ describe('MapperDay', () => {
       expect(screen.getByText('Магазин у моста')).toBeTruthy();
     });
 
+    // Слабая связь: профиль не дочитан, но снятое на устройстве человек видит и может отправить.
+    it('профиль не загрузился: объекты с устройства видны и отправляются', async () => {
+      const outbox = {
+        list: vi.fn().mockResolvedValue([waiting()]),
+        flush: vi.fn().mockResolvedValue({ sent: 0, left: [waiting({ attempts: 2 })] }),
+        remove: vi.fn(),
+      };
+      const load = vi.fn();
+      render(
+        <MapperDay account={null} ownerId="u1" accountFailed accountLabel="m***" queueCount={null} loadSubmissions={load} outbox={outbox} {...handlers()} />,
+      );
+
+      expect(await screen.findByText('Магазин у моста')).toBeTruthy();
+      expect(outbox.list).toHaveBeenCalledWith('u1');
+      expect(screen.getByText(/Кабинет не загрузился/)).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Выйти · m***' })).toBeTruthy();
+      // Список с сервера без профиля не запрашивается.
+      expect(load).not.toHaveBeenCalled();
+
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Отправить сейчас' }));
+      expect(await screen.findByText(/Пока не получилось/)).toBeTruthy();
+      expect(outbox.flush).toHaveBeenCalledWith('u1');
+    });
+
+    it('без профиля и без вошедшего устройство не опрашивается', () => {
+      const outbox = { list: vi.fn(), flush: vi.fn(), remove: vi.fn() };
+      render(<MapperDay account={null} accountLabel={null} queueCount={null} outbox={outbox} {...handlers()} />);
+      expect(outbox.list).not.toHaveBeenCalled();
+    });
+
     it('удаляет объект с устройства только со второго нажатия', async () => {
       const outbox = {
         list: vi.fn().mockResolvedValue([waiting({ reason: 'card_invalid', blocked: true })]),

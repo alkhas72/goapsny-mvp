@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { AuthRetryableFetchError } from '@supabase/supabase-js';
 import {
   AssistantApiError,
   askAssistantV1,
@@ -6,6 +7,12 @@ import {
   canUseLive,
   fetchLiveToken,
 } from './assistantApi';
+
+const getSession = vi.fn();
+vi.mock('./supabase', () => ({
+  isSupabaseConfigured: () => true,
+  getSupabaseClient: () => ({ auth: { getSession } }),
+}));
 
 function server(body: unknown, status = 200) {
   return vi.fn(async () => ({ ok: status < 400, status, json: async () => body })) as unknown as typeof fetch;
@@ -60,6 +67,40 @@ describe('assistantApi', () => {
     await expect(
       askAssistantV1(request, { getToken, fetchImpl: server({ error: 'too_many_requests' }, 429) }),
     ).rejects.toMatchObject({ code: 'too_many_requests', status: 429 });
+  });
+
+  describe('вход берётся из сессии', () => {
+    const request = { app: 'map' as const, event: 'message' as const, message: 'а' };
+
+    it('сессия есть: её токен уходит на сервер', async () => {
+      getSession.mockResolvedValue({ data: { session: { access_token: 'live-jwt' } }, error: null });
+      const fetchImpl = server({ v: 1, status: 'ok', say: 'Да', proposals: [], notes: [], next: null });
+
+      await askAssistantV1(request, { fetchImpl });
+
+      const [, init] = (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+      expect(init.headers.Authorization).toBe('Bearer live-jwt');
+    });
+
+    // Слово Алхаса 30.11: одного входа достаточно. Слабая связь не повод звать человека входить заново.
+    it('сессия не обновилась из-за связи: это «нет связи», а не «войдите»', async () => {
+      getSession.mockResolvedValue({
+        data: { session: null },
+        error: new AuthRetryableFetchError('Failed to fetch', 0),
+      });
+      const fetchImpl = server({});
+
+      await expect(askAssistantV1(request, { fetchImpl })).rejects.toMatchObject({ code: 'network' });
+      expect(fetchImpl).not.toHaveBeenCalled();
+    });
+
+    it('сессии нет: помощник просит войти', async () => {
+      getSession.mockResolvedValue({ data: { session: null }, error: null });
+      await expect(askAssistantV1(request, { fetchImpl: server({}) })).rejects.toMatchObject({
+        code: 'auth_required',
+        status: 401,
+      });
+    });
   });
 
   it('токен разговора с камерой', async () => {

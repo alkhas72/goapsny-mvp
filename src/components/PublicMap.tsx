@@ -21,10 +21,10 @@ import {
 } from '../services/places';
 import type { SubmitPublicPlaceResult } from '../services/submit-place';
 import {
-  getPublicSession,
   maskEmailDomain,
+  rememberedIdentity,
   signOutPublicUser,
-  subscribePublicSession,
+  subscribePublicAuth,
 } from '../services/publicAuth';
 import {
   canModerate,
@@ -121,9 +121,15 @@ export function PublicMap() {
   const [flowKey, setFlowKey] = useState(0);
   // Предварительный замер из разговора координатора с помощником.
   const getCenterRef = useRef<(() => { lat: number; lng: number } | null) | null>(null);
-  const [authEmail, setAuthEmail] = useState<string | null>(null);
+  // Кто входил на этом устройстве и не выходил, известно сразу, без сети: окно
+  // входа такому человеку не показывается (слово Алхаса 30.11).
+  const [authEmail, setAuthEmail] = useState<string | null>(() => rememberedIdentity()?.email ?? null);
   // Идентификатор вошедшего: к нему привязаны объекты, ждущие отправки на устройстве.
-  const [authUserId, setAuthUserId] = useState<string | null>(null);
+  const [authUserId, setAuthUserId] = useState<string | null>(() => rememberedIdentity()?.id ?? null);
+  // Сессия прочитана и годна: до этого сервер о человеке не спрашиваем.
+  const [sessionLive, setSessionLive] = useState(false);
+  // Первое слово о входе получено: «ещё читаем» и «нет связи» теперь различимы.
+  const [authSettled, setAuthSettled] = useState(false);
   const [waitingCount, setWaitingCount] = useState(0);
   // Свои объекты на проверке: число на кнопке «Кабинет».
   const [reviewCount, setReviewCount] = useState(0);
@@ -134,6 +140,8 @@ export function PublicMap() {
   const [pendingMapperAfterAuth, setPendingMapperAfterAuth] = useState<'flow' | 'cabinet' | null>(null);
   const [account, setAccount] = useState<MapperAccount | null>(null);
   const [accountFailed, setAccountFailed] = useState(false);
+  // Профиль не загрузился: следующее открытие кабинета читает его заново.
+  const [profileAttempt, setProfileAttempt] = useState(0);
   const [queueCount, setQueueCount] = useState<number | null>(null);
   const [authSheetKey, setAuthSheetKey] = useState(0);
   const [addSheetKey, setAddSheetKey] = useState(0);
@@ -147,29 +155,22 @@ export function PublicMap() {
     document.documentElement.className = theme;
   }, [theme]);
 
-  useEffect(() => {
-    let cancelled = false;
-    void getPublicSession().then((session) => {
-      if (!cancelled) {
-        setAuthEmail(session?.user.email ?? null);
-        setAuthUserId(session?.user.id ?? null);
-      }
-    });
-    const unsubscribe = subscribePublicSession((session) => {
-      setAuthEmail(session?.user.email ?? null);
-      setAuthUserId(session?.user.id ?? null);
-      // Вход пропал: кабинет и очередь без человека не показываются.
-      if (!session) setMapperScreen((screen) => (screen === 'flow' ? screen : null));
-    });
-    return () => {
-      cancelled = true;
-      unsubscribe();
-    };
-  }, []);
+  useEffect(
+    () =>
+      subscribePublicAuth(({ identity, live }) => {
+        setAuthEmail(identity?.email ?? null);
+        setAuthUserId(identity?.id ?? null);
+        setSessionLive(live);
+        setAuthSettled(true);
+        // Вход пропал: кабинет и очередь без человека не показываются.
+        if (!identity) setMapperScreen((screen) => (screen === 'flow' ? screen : null));
+      }),
+    [],
+  );
 
   // Профиль нужен только пути картографа: роль решает, показывать ли очередь проверки.
   useEffect(() => {
-    if (!mapperEnabled || !authEmail) return;
+    if (!mapperEnabled || !authEmail || !sessionLive) return;
     let cancelled = false;
     void fetchMapperAccount()
       .then(async (next) => {
@@ -193,11 +194,12 @@ export function PublicMap() {
     return () => {
       cancelled = true;
     };
-  }, [mapperEnabled, authEmail]);
+  }, [mapperEnabled, authEmail, sessionLive, profileAttempt]);
 
-  // Отложенные объекты уходят сами: при открытии карты и при возврате связи.
+  // Отложенные объекты уходят сами: при открытии карты, при возврате связи
+  // и когда сессия обновилась после слабой сети.
   useEffect(() => {
-    if (!mapperEnabled || !authUserId) return;
+    if (!mapperEnabled || !authUserId || !sessionLive) return;
     let cancelled = false;
     const flush = () => {
       void getMapperOutbox()
@@ -218,7 +220,7 @@ export function PublicMap() {
       cancelled = true;
       window.removeEventListener('online', flush);
     };
-  }, [mapperEnabled, authUserId]);
+  }, [mapperEnabled, authUserId, sessionLive]);
 
   // Счётчик на кнопке кабинета обновляется, когда человек вернулся на карту.
   useEffect(() => {
@@ -238,7 +240,7 @@ export function PublicMap() {
   // Сколько своих объектов на проверке. Пересчитывается при входе, при возврате
   // на карту из шагов, кабинета и очереди и когда отложенное ушло само.
   useEffect(() => {
-    if (!mapperEnabled || !authUserId || mapperOpen || dayOpen || queueOpen) return;
+    if (!mapperEnabled || !authUserId || !sessionLive || mapperOpen || dayOpen || queueOpen) return;
     let cancelled = false;
     void countMyPending(authUserId)
       .then((count) => {
@@ -248,7 +250,7 @@ export function PublicMap() {
     return () => {
       cancelled = true;
     };
-  }, [mapperEnabled, authUserId, mapperOpen, dayOpen, queueOpen, reviewTick]);
+  }, [mapperEnabled, authUserId, sessionLive, mapperOpen, dayOpen, queueOpen, reviewTick]);
 
   const shownWaiting = authUserId ? waitingCount : 0;
   const shownReview = authUserId ? reviewCount : 0;
@@ -410,8 +412,16 @@ export function PublicMap() {
     if (mapperEnabled) {
       // Слово Алхаса 30.11: промежуточного экрана «Войдите…» нет, без входа
       // «Кабинет» сразу открывает окно входа, после кода ведёт в кабинет.
-      if (authEmail) setMapperScreen('day');
-      else requestMapperSignIn('cabinet');
+      if (authEmail) {
+        // Профиль в прошлый раз не загрузился: открытие кабинета читает его заново.
+        if (accountFailed) {
+          setAccountFailed(false);
+          setProfileAttempt((n) => n + 1);
+        }
+        setMapperScreen('day');
+      } else {
+        requestMapperSignIn('cabinet');
+      }
       return;
     }
     // Уже вошёл — сразу открываем форму: добавить место можно один раз,
@@ -426,7 +436,7 @@ export function PublicMap() {
     setPendingAddAfterAuth(true);
     setAuthSheetKey((key) => key + 1);
     setAuthOpen(true);
-  }, [authEmail, mapperEnabled, requestMapperSignIn]);
+  }, [accountFailed, authEmail, mapperEnabled, requestMapperSignIn]);
 
   const handleAuthVerified = useCallback(() => {
     setAuthOpen(false);
@@ -552,7 +562,8 @@ export function PublicMap() {
               ownerId={authUserId}
               canLive={canUseLive(shownAccount?.role)}
               account={shownAccount}
-              accountFailed={accountFailed}
+              // Сессия не обновилась из-за связи: кабинет говорит об этом, а не ждёт молча.
+              accountFailed={accountFailed || (authSettled && !sessionLive)}
               accountLabel={authEmail ? maskEmailDomain(authEmail) : null}
               queueCount={shownQueueCount}
               getCenter={() => getCenterRef.current?.() ?? null}

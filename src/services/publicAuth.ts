@@ -1,4 +1,4 @@
-import type { Session } from '@supabase/supabase-js';
+import { isAuthRetryableFetchError, type Session } from '@supabase/supabase-js';
 import { getSupabaseClient, isSupabaseConfigured } from './supabase';
 
 export const OTP_RESEND_COOLDOWN_MS = 60_000;
@@ -84,31 +84,144 @@ export async function verifyEmailOtp(email: string, token: string): Promise<Sess
   return data.session;
 }
 
-export async function getPublicSession(): Promise<Session | null> {
-  if (!isSupabaseConfigured()) return null;
-  const supabase = getSupabaseClient();
-  const { data } = await supabase.auth.getSession();
-  return data.session ?? null;
-}
-
 export async function signOutPublicUser(): Promise<void> {
   if (!isSupabaseConfigured()) return;
   const supabase = getSupabaseClient();
   await supabase.auth.signOut();
 }
 
-export function subscribePublicSession(
-  onChange: (session: Session | null) => void,
-): () => void {
+/** Кто вошёл на этом устройстве: этого хватает, чтобы открыть кабинет и найти отложенные объекты. */
+export interface PublicIdentity {
+  id: string;
+  email: string | null;
+}
+
+/** Что карта знает о входе. */
+export interface PublicAuthState {
+  identity: PublicIdentity | null;
+  /** Сессия прочитана и годна прямо сейчас; false — её ещё не дочитали или нет связи. */
+  live: boolean;
+}
+
+const IDENTITY_KEY = 'goapsny_identity_v1';
+/**
+ * При слабой связи библиотека обновляет сессию до полуминуты. Столько человека
+ * на «Загружаем…» не держим: через это время говорим то, что помним.
+ */
+export const SLOW_AUTH_MS = 4000;
+
+function identityStore(): Storage | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Кто входил на этом устройстве и сам не выходил. Читается сразу, без сети.
+ * Слово Алхаса 30.11: одного входа достаточно, пока человек сам не вышел.
+ * Поэтому человеку, чья сессия ещё не прочитана или не обновилась из-за слабой
+ * связи, окно входа не показывается: он остаётся вошедшим, пока Supabase прямо
+ * не скажет, что сессии больше нет.
+ */
+export function rememberedIdentity(): PublicIdentity | null {
+  try {
+    const raw = identityStore()?.getItem(IDENTITY_KEY);
+    if (!raw) return null;
+    const value = JSON.parse(raw) as { id?: unknown; email?: unknown } | null;
+    if (!value || typeof value.id !== 'string' || !value.id) return null;
+    return { id: value.id, email: typeof value.email === 'string' ? value.email : null };
+  } catch {
+    return null;
+  }
+}
+
+function rememberIdentity(session: Session): PublicIdentity {
+  const identity: PublicIdentity = { id: session.user.id, email: session.user.email ?? null };
+  try {
+    identityStore()?.setItem(IDENTITY_KEY, JSON.stringify(identity));
+  } catch {
+    // Хранилище закрыто (частный режим): вход живёт, пока открыта страница.
+  }
+  return identity;
+}
+
+function forgetIdentity(): void {
+  try {
+    identityStore()?.removeItem(IDENTITY_KEY);
+  } catch {
+    // Забывать нечего.
+  }
+}
+
+/**
+ * Следит за входом. Сразу после подписки сообщает, кто вошёл, и дальше при
+ * каждой перемене. Событие без сессии выходом не считается, пока это не
+ * подтвердилось: при слабой связи обновление сессии просто откладывается.
+ */
+export function subscribePublicAuth(onChange: (state: PublicAuthState) => void): () => void {
   if (!isSupabaseConfigured()) {
-    onChange(null);
+    onChange({ identity: null, live: false });
     return () => undefined;
   }
   const supabase = getSupabaseClient();
-  const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-    onChange(session);
+  let active = true;
+  let spoken = false;
+  let live = false;
+  const emit = (state: PublicAuthState) => {
+    if (!active) return;
+    spoken = true;
+    live = state.live;
+    onChange(state);
+  };
+
+  // Событие пришло без сессии, но человек не выходил: спрашиваем ещё раз.
+  const settle = async () => {
+    try {
+      const { data, error } = await supabase.auth.getSession();
+      if (data.session) {
+        emit({ identity: rememberIdentity(data.session), live: true });
+        return;
+      }
+      if (!error || !isAuthRetryableFetchError(error)) {
+        // Сессии в хранилище нет или сервер её отверг: человек действительно не вошёл.
+        forgetIdentity();
+        emit({ identity: null, live: false });
+        return;
+      }
+    } catch {
+      // Хранилище или сеть не ответили: решаем по тому, что помним.
+    }
+    emit({ identity: rememberedIdentity(), live: false });
+  };
+
+  const { data } = supabase.auth.onAuthStateChange((event, session) => {
+    if (session) {
+      emit({ identity: rememberIdentity(session), live: true });
+    } else if (event === 'SIGNED_OUT') {
+      forgetIdentity();
+      emit({ identity: null, live: false });
+    } else {
+      // Внутри обработчика Supabase нельзя ждать другие вызовы auth: откладываем.
+      setTimeout(() => void settle(), 0);
+    }
   });
+
+  const slow = setTimeout(() => {
+    if (!spoken) emit({ identity: rememberedIdentity(), live: false });
+  }, SLOW_AUTH_MS);
+  // Связь вернулась: сессию обновляем сразу, не дожидаясь очередной попытки библиотеки.
+  const onOnline = () => {
+    if (!live) void settle();
+  };
+  const target = typeof window === 'undefined' ? null : window;
+  target?.addEventListener('online', onOnline);
+
   return () => {
+    active = false;
+    clearTimeout(slow);
+    target?.removeEventListener('online', onOnline);
     data.subscription.unsubscribe();
   };
 }

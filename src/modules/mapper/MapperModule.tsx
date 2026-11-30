@@ -50,6 +50,7 @@ export default function MapperModule(props: MapperModuleProps) {
     return (
       <MapperDay
         account={props.account}
+        ownerId={props.ownerId}
         accountFailed={props.accountFailed}
         accountLabel={props.accountLabel}
         queueCount={props.queueCount}
