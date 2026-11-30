@@ -750,32 +750,32 @@ export function MapperFlow({
       <PhotoInput ref={galleryRef} take={(files) => addPhotos(files, 'gallery')} multiple />
       <PhotoInput ref={toiletRef} take={addToiletPhotos} multiple />
 
-      {!done && !hasPhoto && (
-        <div className="nf-body nf-photo-step">
-          <button type="button" className="nf-drop" onClick={() => cameraRef.current?.click()}>
-            <Camera size={48} strokeWidth={1.6} aria-hidden="true" />
-            Сфотографируйте вход
-          </button>
-          <PhotoCells photos={photos} max={MAX_PHOTOS} onAdd={addMore} onOpen={setViewing} />
-          <div className="nf-two">
-            <button type="button" className="nf-btn is-work" onClick={() => cameraRef.current?.click()}>
-              <Camera size={18} aria-hidden="true" /> Камера
-            </button>
-            <button type="button" className="nf-btn is-ghost" onClick={() => galleryRef.current?.click()}>
-              <ImageIcon size={18} aria-hidden="true" /> Галерея
-            </button>
-          </div>
-        </div>
-      )}
-
-      {!done && hasPhoto && (
+      {/* Слово Алхаса 30.11: всё в одном окне с прокруткой, поля видны сразу, и до фото. */}
+      {!done && (
         <div className="nf-body nf-one">
           <div className="nf-pin">
-            {/* То же фото открывает первая ячейка: для экранного диктора кнопка одна. */}
-            <button type="button" className="nf-pin-photo" tabIndex={-1} aria-hidden="true" onClick={() => setViewing(0)}>
-              <img src={photos[0].url} alt="" />
-            </button>
+            {hasPhoto ? (
+              /* То же фото открывает первая ячейка: для экранного диктора кнопка одна. */
+              <button type="button" className="nf-pin-photo" tabIndex={-1} aria-hidden="true" onClick={() => setViewing(0)}>
+                <img src={photos[0].url} alt="" />
+              </button>
+            ) : (
+              <button type="button" className="nf-pin-photo is-empty" onClick={() => cameraRef.current?.click()}>
+                <Camera size={36} strokeWidth={1.6} aria-hidden="true" />
+                Сфотографируйте вход
+              </button>
+            )}
             <PhotoCells photos={photos} max={MAX_PHOTOS} onAdd={addMore} onOpen={setViewing} />
+            {!hasPhoto && (
+              <div className="nf-two">
+                <button type="button" className="nf-btn is-work" onClick={() => cameraRef.current?.click()}>
+                  <Camera size={18} aria-hidden="true" /> Камера
+                </button>
+                <button type="button" className="nf-btn is-ghost" onClick={() => galleryRef.current?.click()}>
+                  <ImageIcon size={18} aria-hidden="true" /> Галерея
+                </button>
+              </div>
+            )}
           </div>
 
           <section ref={whatRef} className={`nf-card nf-what${facts.category ? '' : ' is-ask'}`} aria-label="Что это">
@@ -1166,7 +1166,7 @@ export function MapperFlow({
         />
       )}
 
-      {!done && hasPhoto && (
+      {!done && (
         <footer className="nf-foot">
           {sendError && (
             <p className="nf-send-error" role="alert">
@@ -1176,7 +1176,7 @@ export function MapperFlow({
           <button
             type="button"
             className="nf-btn is-final"
-            disabled={sending || looking}
+            disabled={!hasPhoto || sending || looking}
             aria-busy={sending}
             onClick={() => void save()}
           >
