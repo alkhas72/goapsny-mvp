@@ -501,17 +501,32 @@ button.logo-container {
   inset: -4px;
   border-radius: 50%;
   background: rgba(10, 108, 255, 0.45);
-  animation: user-marker-ring 1.8s ease-out infinite;
+  opacity: 0;
+  animation: user-marker-ring 5s ease-out infinite;
+  z-index: -1;
+}
+
+/* Раз в 5 секунд от точки расходятся две волны (слово Алхаса 30.11). */
+.user-marker-pulse::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  background: rgba(10, 108, 255, 0.45);
+  opacity: 0;
+  animation: user-marker-ring 5s ease-out 0.45s infinite;
   z-index: -1;
 }
 
 @keyframes user-marker-ring {
-  from { transform: scale(1); opacity: 0.9; }
-  to { transform: scale(3.2); opacity: 0; }
+  0% { transform: scale(1); opacity: 0.9; }
+  24% { transform: scale(3.4); opacity: 0; }
+  100% { transform: scale(3.4); opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .user-marker-pulse::after { animation: none; transform: scale(2); opacity: 0.35; }
+  .user-marker-pulse::after,
+  .user-marker-pulse::before { animation: none; }
 }
 
 /* Detail Bottom Sheet */

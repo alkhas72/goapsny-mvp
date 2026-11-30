@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /**
  * Названия кружков карты (слово Алхаса 30.11).
@@ -89,12 +89,16 @@ export function MapTour({
 }) {
   const [index, setIndex] = useState(0);
   const [rect, setRect] = useState<Box | null>(null);
+  // Обработчики в ссылках: шаг срабатывает один раз на смену номера,
+  // а не на каждую перерисовку карты.
+  const handlers = useRef({ onShow, onHide, onDone });
+  handlers.current = { onShow, onHide, onDone };
 
   const finish = useCallback(() => {
-    onHide?.();
+    handlers.current.onHide?.();
     markTourSeen();
-    onDone();
-  }, [onDone, onHide]);
+    handlers.current.onDone();
+  }, []);
 
   useLayoutEffect(() => {
     if (index >= items.length) {
@@ -109,14 +113,14 @@ export function MapTour({
     const r = target.getBoundingClientRect();
     setRect({ top: r.top, left: r.left, width: r.width, height: r.height });
     const show = items[index].show;
-    if (show && onShow) onShow(show);
-  }, [index, items, finish, onShow]);
+    if (show) handlers.current.onShow?.(show);
+  }, [index, items, finish]);
 
   if (!rect || index >= items.length) return null;
   const item = items[index];
   const pad = 6;
   const next = () => {
-    if (item.show) onHide?.();
+    if (item.show) handlers.current.onHide?.();
     // Окно закрывается, следующий кружок подсвечивается после его ухода.
     window.setTimeout(() => setIndex((i) => i + 1), item.show ? 260 : 0);
   };
@@ -127,6 +131,7 @@ export function MapTour({
       role="dialog"
       aria-modal="true"
       aria-label={`Знакомство с картой: ${item.name}`}
+      data-step={index}
       onClick={next}
     >
       {item.show ? (
