@@ -90,10 +90,15 @@ export function MenuOverlay({
               <span className="menu-layer-text">Добавить локацию</span>
             </button>
           </li>
-          {/* Stopgap — отдельное приложение: карточка открывает его своей страницей (решение Арбитра 26.11). */}
+          {/* Stopgap — отдельное приложение: карточка открывает его в новой вкладке, карта остаётся открытой (решения Арбитра 26.11 и 30.11). */}
           {rampsAvailable && (
             <li>
-              <a className="menu-link menu-layer menu-layer--ramps" href={stopgapAppUrl(returnHome())}>
+              <a
+                className="menu-link menu-layer menu-layer--ramps"
+                href={stopgapAppUrl(returnHome())}
+                target="_blank"
+                rel="noopener"
+              >
                 <Ruler size={22} aria-hidden="true" />
                 <span className="menu-layer-text">
                   Приставные пандусы

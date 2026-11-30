@@ -65,6 +65,8 @@ export function PlaceSheet({
     place && showMeasure && place.rampType !== 'permanent' ? (
       <a
         className="sheet-measure-link"
+        target="_blank"
+        rel="noopener"
         href={stopgapMeasureUrl(
           { id: place.id, name: place.name, lat: place.lat, lng: place.lng, address: place.details.address },
           window.location.href,
