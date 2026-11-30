@@ -2022,3 +2022,9 @@
 [data-skin='living'] .nf-what.is-ask {
   box-shadow: inset 0 0 0 1.5px var(--orchid);
 }
+
+/* Кнопки масштаба стоят над «Моим местоположением» с зазором 14 px,
+   с учётом нижней полосы iPhone (у MapLibre свой отступ 10 px). */
+[data-skin='living'] .public-map-main:not(:has(.mapper-fab-row)) .maplibregl-ctrl-bottom-right {
+  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+}

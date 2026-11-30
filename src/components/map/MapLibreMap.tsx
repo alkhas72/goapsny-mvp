@@ -214,6 +214,13 @@ export function MapLibreMap({
   const draggableMarkerRef = useRef<maplibregl.Marker | null>(null);
 
   const [locating, setLocating] = useState(false);
+  // Почему не вышло определить место: без строки кнопка молча ничего не делает.
+  const [locateNote, setLocateNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!locateNote) return;
+    const id = window.setTimeout(() => setLocateNote(null), 6000);
+    return () => window.clearTimeout(id);
+  }, [locateNote]);
   const [userLocationActive, setUserLocationActive] = useState(false);
   const [look, setLook] = useState<MapLook>(readLook);
   const styleOptions = {
@@ -436,6 +443,7 @@ export function MapLibreMap({
     }
 
     setLocating(true);
+    setLocateNote(null);
     try {
       const pos = useBrowserGeolocation
         ? await getBrowserLocation()
@@ -453,6 +461,12 @@ export function MapLibreMap({
       setUserLocationActive(true);
     } catch (error) {
       console.warn('Could not retrieve geolocation on manual trigger', error);
+      const denied = (error as { code?: number } | null)?.code === 1;
+      setLocateNote(
+        denied
+          ? 'Нет доступа к геопозиции. Разрешите её для этого сайта в настройках телефона.'
+          : 'Не удалось определить место. Попробуйте ещё раз.',
+      );
     } finally {
       setLocating(false);
     }
@@ -486,6 +500,11 @@ export function MapLibreMap({
             <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
           </svg>
         </button>
+      )}
+      {!dragMode && locateNote && (
+        <div className="gps-locate-note" role="status">
+          {locateNote}
+        </div>
       )}
     </div>
   );
