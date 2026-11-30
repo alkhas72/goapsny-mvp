@@ -49,6 +49,7 @@ import { Companion, type CompanionHandle } from './Companion';
 import { appendDay, type DayEntry } from './dayLog';
 import { cloudEyes, type AssistantEyes } from './eyes';
 import { LivePanel, type LivePanelHandle } from './LivePanel';
+import { PhotoCells, PhotoViewer, type ShotPhoto } from './PhotoGallery';
 import { keptText, sendErrorText } from './sendError';
 
 interface MapperFlowProps {
@@ -83,6 +84,7 @@ interface MapperFlowProps {
 /** Помощник волонтёров: один на всё приложение. */
 const DEFAULT_EYES = cloudEyes();
 
+/** Сколько фото несёт карточка: вход и до четырёх дополнительных (слово Алхаса 30.11). */
 const MAX_PHOTOS = 5;
 
 const RAMP_LABEL: Record<RampType, string> = {
@@ -213,7 +215,9 @@ export function MapperFlow({
   // Замечание о входе, которое не ложится в поля: «справа труба у порога».
   const [entranceNote, setEntranceNote] = useState('');
   const [entranceNoteAi, setEntranceNoteAi] = useState(false);
-  const [photos, setPhotos] = useState<{ file: File; url: string }[]>([]);
+  const [photos, setPhotos] = useState<ShotPhoto[]>([]);
+  // Какое фото открыто на весь экран; null — просмотр закрыт.
+  const [viewing, setViewing] = useState<number | null>(null);
   const [point, setPoint] = useState<{ lat: number; lng: number } | null>(null);
   const [looking, setLooking] = useState(false);
   const [aiFields, setAiFields] = useState<Set<keyof EntranceFacts>>(() => new Set());
@@ -237,10 +241,17 @@ export function MapperFlow({
   const [toiletLost, setToiletLost] = useState(false);
   // То же с замечанием о входе: база без миграции 30.11 его не принимает.
   const [noteLost, setNoteLost] = useState(false);
+  // И с дополнительными фото: сколько из снятых не легло в карточку.
+  const [photosLost, setPhotosLost] = useState(0);
   const cameraRef = useRef<HTMLInputElement | null>(null);
   const galleryRef = useRef<HTMLInputElement | null>(null);
   const toiletRef = useRef<HTMLInputElement | null>(null);
+  const photoUrls = useRef<string[]>([]);
   const toiletUrls = useRef<string[]>([]);
+  // Откуда человек брал фото в последний раз: следующая ячейка открывает то же.
+  const sourceRef = useRef<'camera' | 'gallery'>('camera');
+  // Номер чтения фото входа: ответ на уже убранный снимок не применяется.
+  const lookSeq = useRef(0);
   // Последний текст описания: ответ помощника не должен затереть слова человека.
   const noteRef = useRef('');
   const liveRef = useRef<LivePanelHandle | null>(null);
@@ -270,10 +281,9 @@ export function MapperFlow({
 
   useEffect(
     () => () => {
-      photos.forEach((p) => URL.revokeObjectURL(p.url));
+      photoUrls.current.forEach((url) => URL.revokeObjectURL(url));
       toiletUrls.current.forEach((url) => URL.revokeObjectURL(url));
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- revoke once on unmount
     [],
   );
 
@@ -399,25 +409,14 @@ export function MapperFlow({
     return shown;
   }, [facts, chosen, amenities]);
 
-  const addPhotos = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    const first = photos.length === 0;
-    const picked = Array.from(files).slice(0, MAX_PHOTOS - photos.length);
-    // Снимок сразу читаем в память: к отправке временный файл камеры на iPhone
-    // может уже не читаться. Не прочитался сейчас: оставляем как есть,
-    // понятный отказ даст подготовка фото перед отправкой.
-    const held = await Promise.all(picked.map((file) => holdPhotoInMemory(file).catch(() => file)));
-    const added = held.map((file) => ({ file, url: URL.createObjectURL(file) }));
-    setPhotos((p) => [...p, ...added]);
-    if (!first) return;
-    // The point is fixed when the entrance is photographed.
-    getBrowserLocation()
-      .then(setPoint)
-      .catch(() => setPoint(getCenter()));
+  /** Помощник читает фото входа: ставит факты в пустые поля и говорит, что увидел. */
+  const readEntrance = (file: File) => {
+    const seq = ++lookSeq.current;
     setLooking(true);
     eyes
-      .look(added[0].file)
+      .look(file)
       .then((draft) => {
+        if (seq !== lookSeq.current) return;
         // Сказанное помощнику и уже заполненное человеком важнее прочитанного по фото.
         const told = toldRef.current;
         const current = factsRef.current;
@@ -443,8 +442,67 @@ export function MapperFlow({
         }
         companionRef.current?.say(draft.say?.trim() || (filled.length > 0 ? SAY_FILLED : SAY_BLIND));
       })
-      .catch(() => companionRef.current?.say(SAY_FAILED))
-      .finally(() => setLooking(false));
+      .catch(() => {
+        if (seq === lookSeq.current) companionRef.current?.say(SAY_FAILED);
+      })
+      .finally(() => {
+        if (seq === lookSeq.current) setLooking(false);
+      });
+  };
+
+  const addPhotos = async (files: FileList | null, source: 'camera' | 'gallery') => {
+    if (!files || files.length === 0) return;
+    sourceRef.current = source;
+    const first = photos.length === 0;
+    const picked = Array.from(files).slice(0, MAX_PHOTOS - photos.length);
+    // Снимок сразу читаем в память: к отправке временный файл камеры на iPhone
+    // может уже не читаться. Не прочитался сейчас: оставляем как есть,
+    // понятный отказ даст подготовка фото перед отправкой.
+    const held = await Promise.all(picked.map((file) => holdPhotoInMemory(file).catch(() => file)));
+    const added = held.map((file) => ({ file, url: URL.createObjectURL(file) }));
+    if (added.length === 0) return;
+    photoUrls.current.push(...added.map((a) => a.url));
+    setPhotos((p) => [...p, ...added].slice(0, MAX_PHOTOS));
+    if (!first) return;
+    // Точка ставится, когда снят вход; поставленную человеком не трогаем.
+    getBrowserLocation()
+      .then((at) => setPoint((now) => now ?? at))
+      .catch(() => setPoint((now) => now ?? getCenter()));
+    readEntrance(added[0].file);
+  };
+
+  /** Следующая пустая ячейка: снять или выбрать ещё одно фото тем же путём. */
+  const addMore = () => (sourceRef.current === 'gallery' ? galleryRef : cameraRef).current?.click();
+
+  /**
+   * Убрать фото. Без фото входа прочитанное по нему ничем не подтверждено:
+   * такие отметки снимаются, и помощник читает фото, которое стало первым.
+   */
+  const removePhoto = (index: number) => {
+    const gone = photos[index];
+    if (!gone) return;
+    const rest = photos.filter((_, i) => i !== index);
+    setPhotos(rest);
+    URL.revokeObjectURL(gone.url);
+    setViewing(rest.length === 0 ? null : Math.min(index, rest.length - 1));
+    if (index !== 0) return;
+    const byPhoto = [...aiFields].filter((key) => !liveSeenRef.current.has(key));
+    if (byPhoto.length > 0) {
+      setFacts((f) => ({ ...f, ...Object.fromEntries(byPhoto.map((key) => [key, EMPTY_FACTS[key]])) }));
+      if (byPhoto.includes('stepHeightCm')) setStepText('');
+      if (byPhoto.includes('doorWidthCm')) setDoorText('');
+      setAiFields((prev) => new Set([...prev].filter((key) => !byPhoto.includes(key))));
+    }
+    if (entranceNoteAi) {
+      setEntranceNote('');
+      setEntranceNoteAi(false);
+    }
+    if (rest.length > 0) {
+      readEntrance(rest[0].file);
+    } else {
+      lookSeq.current += 1;
+      setLooking(false);
+    }
   };
 
   const addToiletPhotos = async (files: FileList | null) => {
@@ -527,6 +585,15 @@ export function MapperFlow({
     let input: SubmitMapperPlaceInput | null = null;
     try {
       const photo = await prepareFacadePhoto(photos[0].file);
+      // Остальные фото не обязательны: не подготовилось — карточка идёт без него.
+      const extraBlobs: Blob[] = [];
+      for (const p of photos.slice(1, MAX_PHOTOS)) {
+        try {
+          extraBlobs.push(await prepareFacadePhoto(p.file));
+        } catch {
+          // Это фото пропускаем, остальные идут.
+        }
+      }
       // Фото туалета не обязательны: не подготовилось — карточка идёт без него.
       const toiletBlobs: Blob[] = [];
       if (amenities.toilet === 'yes') {
@@ -562,6 +629,7 @@ export function MapperFlow({
         accessibleParking: amenities.accessibleParking,
         elevator: amenities.elevator,
         entranceNote: entranceNote.trim() || null,
+        extraPhotos: extraBlobs,
       };
       // Без сети запрос провисел бы до таймаута: сразу идём в отложенные.
       if (ownerId && isOffline()) throw new SubmitPlaceError('unknown', 'Device is offline');
@@ -569,6 +637,9 @@ export function MapperFlow({
       const wanted = amenities.toilet === 'yes' ? toiletPhotos.length : 0;
       setToiletLost(wanted > 0 && (result?.toiletPhotosSaved ?? wanted) < wanted);
       setNoteLost(!!input.entranceNote && result?.entranceNoteSaved === false);
+      const wantedExtra = photos.length - 1;
+      const extraSaved = Math.min(wantedExtra, result?.extraPhotosSaved ?? wantedExtra);
+      setPhotosLost(wantedExtra - extraSaved);
       const fullCard = facts.steps != null && facts.doorWidthCm != null && facts.ramp != null;
       const entries = appendDay(
         {
@@ -576,8 +647,8 @@ export function MapperFlow({
           subtype: facts.subtype,
           status,
           reason: status === suggestion.status ? suggestion.reason : 'светофор поставил картограф',
-          // На сервер уходит одно фото входа — столько же и в счёте.
-          photos: 1,
+          // В счёте фото входа и те дополнительные, что легли в карточку.
+          photos: 1 + extraSaved,
         },
         fullCard,
       );
@@ -603,6 +674,12 @@ export function MapperFlow({
 
   const hasPhoto = photos.length > 0;
   const choosing = !facts.category || catOpen;
+  // Что сервер не взял: говорим одной строкой после отправки.
+  const lost = [
+    photosLost > 0 && (photosLost === 1 ? 'дополнительное фото' : `дополнительные фото (${photosLost})`),
+    toiletLost && 'фото туалета',
+    noteLost && 'замечание о входе',
+  ].filter((part): part is string => !!part);
   const comfortCount = [
     amenities.toilet,
     amenities.handWash,
@@ -620,8 +697,8 @@ export function MapperFlow({
         </button>
       </header>
 
-      <PhotoInput ref={cameraRef} take={addPhotos} capture="environment" />
-      <PhotoInput ref={galleryRef} take={addPhotos} multiple />
+      <PhotoInput ref={cameraRef} take={(files) => addPhotos(files, 'camera')} capture="environment" />
+      <PhotoInput ref={galleryRef} take={(files) => addPhotos(files, 'gallery')} multiple />
       <PhotoInput ref={toiletRef} take={addToiletPhotos} multiple />
 
       {!done && !hasPhoto && (
@@ -629,8 +706,8 @@ export function MapperFlow({
           <button type="button" className="nf-drop" onClick={() => cameraRef.current?.click()}>
             <Camera size={48} strokeWidth={1.6} aria-hidden="true" />
             Сфотографируйте вход
-            <small>Одного снимка достаточно. Остальное помощник заполнит сам.</small>
           </button>
+          <PhotoCells photos={photos} max={MAX_PHOTOS} onAdd={addMore} onOpen={setViewing} />
           <div className="nf-two">
             <button type="button" className="nf-btn is-work" onClick={() => cameraRef.current?.click()}>
               <Camera size={18} aria-hidden="true" /> Камера
@@ -645,17 +722,12 @@ export function MapperFlow({
       {!done && hasPhoto && (
         <div className="nf-body nf-one">
           <div className="nf-pin">
-            <div className="nf-pin-photo">
-              <img src={photos[0].url} alt="Фото входа" />
-              {photos.length > 1 && <span className="nf-pin-count">{photos.length} фото</span>}
-              {photos.length < MAX_PHOTOS && (
-                <button type="button" aria-label="Ещё фото" onClick={() => cameraRef.current?.click()}>
-                  <Plus size={18} aria-hidden="true" /> фото
-                </button>
-              )}
-            </div>
+            {/* То же фото открывает первая ячейка: для экранного диктора кнопка одна. */}
+            <button type="button" className="nf-pin-photo" tabIndex={-1} aria-hidden="true" onClick={() => setViewing(0)}>
+              <img src={photos[0].url} alt="" />
+            </button>
+            <PhotoCells photos={photos} max={MAX_PHOTOS} onAdd={addMore} onOpen={setViewing} />
           </div>
-          {photos.length > 1 && <p className="nf-hint">В карточку уйдёт первое фото. Остальные пока не сохраняются.</p>}
 
           <section ref={whatRef} className={`nf-card nf-what${facts.category ? '' : ' is-ask'}`} aria-label="Что это">
             <span className="nf-label">{choosing ? 'Выберите, что это за место' : 'Категория'}</span>
@@ -966,8 +1038,7 @@ export function MapperFlow({
           </span>
           <h2>{sendName || 'Объект'} — на проверке</h2>
           <p className="nf-hint">Модератор посмотрит карточку, и объект появится на карте.</p>
-          {toiletLost && <p className="nf-hint">Фото туалета не сохранились, карточка ушла без них.</p>}
-          {noteLost && <p className="nf-hint">Замечание о входе не сохранилось, карточка ушла без него.</p>}
+          {lost.length > 0 && <p className="nf-hint">Не сохранилось: {lost.join(', ')}. Карточка ушла без этого.</p>}
           <p className="nf-karma">+{saved[saved.length - 1].karma} кармы</p>
           <p className="nf-hint">Сегодня добавлено: {saved.length}</p>
           <button type="button" className="nf-btn is-work" onClick={onAnother}>
@@ -1017,6 +1088,16 @@ export function MapperFlow({
         />
       )}
       {canLive && <LivePanel ref={liveRef} onMeasure={applyLive} liveToken={liveToken} liveStart={liveStart} />}
+
+      {!done && viewing != null && photos[viewing] && (
+        <PhotoViewer
+          photos={photos}
+          index={viewing}
+          onIndex={setViewing}
+          onRemove={removePhoto}
+          onClose={() => setViewing(null)}
+        />
+      )}
 
       {!done && hasPhoto && (
         <footer className="nf-foot">

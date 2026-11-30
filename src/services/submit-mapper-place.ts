@@ -20,7 +20,8 @@ import { isSupabaseConfigured } from './supabase';
  * `20261123120000_mapper_pending_submission.sql` (12 параметров); миграция
  * `20261125090000_mapper_measures_amenities_coordinator.sql` добавила
  * сантиметры, туалет с фото и отметки; миграция
- * `20261130090000_mapper_entrance_notes.sql` добавила замечание о входе.
+ * `20261130090000_mapper_address_notes_extra_photos.sql` добавила адрес,
+ * замечание о входе и до четырёх дополнительных фото.
  * Прежние наборы параметров работают: пока база отстаёт, карточка уходит
  * тем набором, который она понимает.
  * Сервер сам ставит moderation_status='pending', source, created_by и дату
@@ -35,6 +36,14 @@ export const TOILET_PHOTOS_MAX = 2;
 /** Пути фото туалета: сервер выводит их сам из числа фото, клиент обязан совпасть. */
 export function toiletStoragePath(placeId: string, index: number): string {
   return index === 0 ? `${placeId}/toilet.jpg` : `${placeId}/toilet-${index + 1}.jpg`;
+}
+
+/** Сколько фото кроме входа держит карточка: всего пять (слово Алхаса 30.11). */
+export const EXTRA_PHOTOS_MAX = 4;
+
+/** Пути дополнительных фото: сервер выводит их сам из числа фото, клиент обязан совпасть. */
+export function extraStoragePath(placeId: string, index: number): string {
+  return `${placeId}/extra-${index + 1}.jpg`;
 }
 
 /** Кто дал число: прочитано по фото или введено человеком. */
@@ -75,10 +84,17 @@ export interface SubmitMapperPlaceInput {
   elevator?: YesNoUnknown;
   /** Замечание о входе, которое не ложится в поля: «справа труба у порога». */
   entranceNote?: string | null;
+  /** Адрес, как его назвал человек или предложила карта: «Сухум, улица Лакоба, 22». */
+  address?: string | null;
+  /** До четырёх фото кроме входа, уже приведённые к JPEG. */
+  extraPhotos?: Blob[];
 }
 
 /** Сколько знаков замечания о входе принимает сервер. */
 export const ENTRANCE_NOTE_MAX = 500;
+
+/** Сколько знаков адреса принимает сервер. */
+export const ADDRESS_MAX = 200;
 
 export interface SubmitMapperPlaceResult {
   placeId: string;
@@ -89,6 +105,10 @@ export interface SubmitMapperPlaceResult {
   toiletPhotosSaved: number;
   /** Легло ли замечание о входе: база без миграции 30.11 его не принимает. */
   entranceNoteSaved: boolean;
+  /** Лёг ли адрес: то же условие. */
+  addressSaved: boolean;
+  /** Сколько дополнительных фото легло в карточку (может быть меньше снятых). */
+  extraPhotosSaved: number;
 }
 
 export interface SubmitMapperPlaceOptions {
@@ -201,6 +221,20 @@ export async function submitMapperPlace(
     toiletPaths.push(path);
   }
 
+  // Дополнительные фото идут так же: по порядку, extra-1.jpg … extra-4.jpg.
+  // База до миграции 30.11 их не примет: тогда карточка уходит с фото входа.
+  const extraPaths: string[] = [];
+  for (const blob of (input.extraPhotos ?? []).slice(0, EXTRA_PHOTOS_MAX)) {
+    if (blob.size === 0) continue;
+    const path = extraStoragePath(placeId, extraPaths.length);
+    const result = await supabase.storage
+      .from(FACADE_STORAGE_BUCKET)
+      .upload(path, blob, { contentType: FACADE_MIME_TYPE, upsert: false });
+    const error = (result as { error?: unknown }).error;
+    if (error && !(options.resume && isAlreadyUploaded(error))) break;
+    extraPaths.push(path);
+  }
+
   const legacyParams = {
     p_place_id: placeId,
     p_name: input.name,
@@ -232,44 +266,67 @@ export async function submitMapperPlace(
     p_elevator: input.elevator ?? 'unknown',
   };
   const entranceNote = input.entranceNote?.trim().slice(0, ENTRANCE_NOTE_MAX) || null;
+  const address = input.address?.trim().slice(0, ADDRESS_MAX) || null;
 
   // От полного набора к прежним: база может ещё не знать новых параметров
   // (миграции 25.11 и 30.11 не применены). Карточка уходит тем набором,
   // который база понимает, чтобы объект не потерялся.
-  const attempts: { params: Record<string, unknown>; extended: boolean; note: boolean }[] = [];
-  if (entranceNote) {
-    attempts.push({ params: { ...extendedParams, p_entrance_notes: entranceNote }, extended: true, note: true });
+  // Уровни: 2 — с адресом, замечанием и дополнительными фото (30.11);
+  // 1 — с сантиметрами, туалетом и отметками (25.11); 0 — первая версия.
+  const attempts: { params: Record<string, unknown>; level: 0 | 1 | 2 }[] = [];
+  if (entranceNote || address || extraPaths.length > 0) {
+    attempts.push({
+      params: { ...extendedParams, p_entrance_notes: entranceNote, p_address: address, p_extra_photos: extraPaths.length },
+      level: 2,
+    });
   }
-  if (hasExtendedFacts(input, toiletPaths.length)) attempts.push({ params: extendedParams, extended: true, note: false });
-  attempts.push({ params: legacyParams, extended: false, note: false });
+  if (hasExtendedFacts(input, toiletPaths.length)) attempts.push({ params: extendedParams, level: 1 });
+  attempts.push({ params: legacyParams, level: 0 });
 
   let toiletPhotosSaved = toiletPaths.length;
+  let extraPhotosSaved = extraPaths.length;
   let entranceNoteSaved = false;
+  let addressSaved = false;
   let rpcResult: unknown;
   for (const [index, attempt] of attempts.entries()) {
-    if (!attempt.extended && toiletPaths.length > 0) {
-      // Прежняя функция фото туалета не привяжет, поэтому их снимаем.
+    if (attempt.level < 2 && extraPaths.length > 0) {
+      // Прежние функции дополнительные фото не привяжут, поэтому их снимаем.
+      await removeOrphans(supabase, [...extraPaths]);
+      extraPaths.length = 0;
+      extraPhotosSaved = 0;
+    }
+    if (attempt.level < 1 && toiletPaths.length > 0) {
+      // Первая версия функции фото туалета не привяжет.
       await removeOrphans(supabase, [...toiletPaths]);
       toiletPaths.length = 0;
       toiletPhotosSaved = 0;
     }
     rpcResult = await supabase.rpc(SUBMIT_MAPPER_PLACE_RPC, attempt.params);
-    entranceNoteSaved = attempt.note;
+    entranceNoteSaved = attempt.level === 2 && !!entranceNote;
+    addressSaved = attempt.level === 2 && !!address;
     const last = index === attempts.length - 1;
     if (last || !isUnknownSignature((rpcResult as { error?: unknown }).error)) break;
   }
 
   const rpcError = (rpcResult as { error?: unknown }).error;
   if (rpcError) {
-    await removeOrphans(supabase, [storagePath, ...toiletPaths]);
+    await removeOrphans(supabase, [storagePath, ...toiletPaths, ...extraPaths]);
     throw classifySubmitError(rpcError);
   }
 
   const row = parseRpcPlaceRow((rpcResult as { data?: unknown }).data, placeId);
   if (!row) {
-    await removeOrphans(supabase, [storagePath, ...toiletPaths]);
+    await removeOrphans(supabase, [storagePath, ...toiletPaths, ...extraPaths]);
     throw new SubmitPlaceError('unknown', 'RPC completed without a place row');
   }
 
-  return { placeId, storagePath, place: mapPlaceRow(row), toiletPhotosSaved, entranceNoteSaved };
+  return {
+    placeId,
+    storagePath,
+    place: mapPlaceRow(row),
+    toiletPhotosSaved,
+    entranceNoteSaved,
+    addressSaved,
+    extraPhotosSaved,
+  };
 }

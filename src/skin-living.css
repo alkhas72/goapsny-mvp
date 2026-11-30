@@ -1986,6 +1986,16 @@
   border-radius: 22px;
 }
 
+[data-skin='living'] .nf-cell {
+  border-radius: 16px;
+}
+
+[data-skin='living'] .nf-viewer-foot .nf-btn {
+  background: rgba(255, 255, 255, 0.14);
+  color: #FFFFFF;
+  box-shadow: none;
+}
+
 [data-skin='living'] .nf-card {
   border-radius: 22px;
 }

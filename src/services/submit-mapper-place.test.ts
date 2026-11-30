@@ -282,4 +282,128 @@ describe('submitMapperPlace', () => {
       expect(remove).toHaveBeenCalledWith([`${UUID_A}/facade.jpg`, `${UUID_A}/toilet.jpg`, `${UUID_A}/toilet-2.jpg`]);
     });
   });
+
+  describe('адрес, замечание о входе и дополнительные фото (миграция 30.11)', () => {
+    const EXTRA_A = new Blob(['steps'], { type: 'image/jpeg' });
+    const EXTRA_B = new Blob(['door'], { type: 'image/jpeg' });
+    const RICH: SubmitMapperPlaceInput = {
+      ...INPUT,
+      address: '  Сухум, улица Лакоба, 22  ',
+      entranceNote: '  Справа труба у порога  ',
+      extraPhotos: [EXTRA_A, EXTRA_B],
+    };
+    const unknownSignature = { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } };
+    const refused = { data: null, error: { statusCode: '403', message: 'new row violates row-level security policy' } };
+
+    it('шлёт адрес, замечание и фото по своим путям одним вызовом', async () => {
+      const { options, upload, rpc, remove } = fakeClient();
+      const result = await submitMapperPlace(RICH, options);
+
+      expect(upload.mock.calls.map((c) => c[0])).toEqual([
+        `${UUID_A}/facade.jpg`,
+        `${UUID_A}/extra-1.jpg`,
+        `${UUID_A}/extra-2.jpg`,
+      ]);
+      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(rpc.mock.calls[0][1]).toMatchObject({
+        p_address: 'Сухум, улица Лакоба, 22',
+        p_entrance_notes: 'Справа труба у порога',
+        p_extra_photos: 2,
+        p_toilet_photos: 0,
+      });
+      expect(remove).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ addressSaved: true, entranceNoteSaved: true, extraPhotosSaved: 2 });
+    });
+
+    it('без адреса, замечания и фото новый набор не трогается', async () => {
+      const { options, rpc } = fakeClient();
+      const result = await submitMapperPlace(INPUT, options);
+
+      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(rpc.mock.calls[0][1]).not.toHaveProperty('p_address');
+      expect(rpc.mock.calls[0][1]).not.toHaveProperty('p_extra_photos');
+      expect(result).toMatchObject({ addressSaved: false, entranceNoteSaved: false, extraPhotosSaved: 0 });
+    });
+
+    it('хранилище не взяло дополнительное фото — следующие не шлём, карточка уходит с тем, что легло', async () => {
+      const { options, upload, rpc } = fakeClient();
+      upload.mockResolvedValueOnce({ data: {}, error: null }).mockResolvedValueOnce(refused);
+      const result = await submitMapperPlace({ ...INPUT, extraPhotos: [EXTRA_A, EXTRA_B] }, options);
+
+      expect(upload).toHaveBeenCalledTimes(2);
+      // Ни адреса, ни замечания, ни фото: карточка идёт прежним набором.
+      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(rpc.mock.calls[0][1]).not.toHaveProperty('p_extra_photos');
+      expect(result.extraPhotosSaved).toBe(0);
+    });
+
+    it('пустое дополнительное фото пропускается, пути идут подряд', async () => {
+      const { options, upload, rpc } = fakeClient();
+      const empty = new Blob([], { type: 'image/jpeg' });
+      const result = await submitMapperPlace({ ...INPUT, extraPhotos: [empty, EXTRA_A] }, options);
+
+      expect(upload.mock.calls.map((c) => c[0])).toEqual([`${UUID_A}/facade.jpg`, `${UUID_A}/extra-1.jpg`]);
+      expect(rpc.mock.calls[0][1]).toMatchObject({ p_extra_photos: 1 });
+      expect(result.extraPhotosSaved).toBe(1);
+    });
+
+    it('больше четырёх дополнительных фото не уходит', async () => {
+      const { options, upload, rpc } = fakeClient();
+      const many = Array.from({ length: 6 }, (_, i) => new Blob([`p${i}`], { type: 'image/jpeg' }));
+      await submitMapperPlace({ ...INPUT, extraPhotos: many }, options);
+
+      expect(upload).toHaveBeenCalledTimes(5);
+      expect(rpc.mock.calls[0][1]).toMatchObject({ p_extra_photos: 4 });
+    });
+
+    it('база без миграции 30.11: карточка уходит прежним набором, фото снимаются, потери названы', async () => {
+      const { options, rpc, remove } = fakeClient();
+      rpc.mockResolvedValueOnce(unknownSignature).mockResolvedValueOnce({ data: ROW, error: null });
+      const result = await submitMapperPlace(RICH, options);
+
+      expect(rpc).toHaveBeenCalledTimes(2);
+      expect(rpc.mock.calls[1][1]).not.toHaveProperty('p_address');
+      expect(rpc.mock.calls[1][1]).not.toHaveProperty('p_step_height_cm');
+      expect(remove).toHaveBeenCalledWith([`${UUID_A}/extra-1.jpg`, `${UUID_A}/extra-2.jpg`]);
+      expect(result).toMatchObject({ addressSaved: false, entranceNoteSaved: false, extraPhotosSaved: 0 });
+      expect(result.placeId).toBe(UUID_A);
+    });
+
+    it('база без обеих миграций: полный набор, затем набор 25.11, затем первая версия', async () => {
+      const { options, rpc, remove } = fakeClient();
+      rpc
+        .mockResolvedValueOnce(unknownSignature)
+        .mockResolvedValueOnce(unknownSignature)
+        .mockResolvedValueOnce({ data: ROW, error: null });
+      const result = await submitMapperPlace({ ...RICH, stepHeightCm: 12, toilet: 'yes', toiletPhotos: [EXTRA_A] }, options);
+
+      expect(rpc).toHaveBeenCalledTimes(3);
+      expect(rpc.mock.calls[0][1]).toMatchObject({ p_address: 'Сухум, улица Лакоба, 22', p_step_height_cm: 12 });
+      expect(rpc.mock.calls[1][1]).toMatchObject({ p_step_height_cm: 12, p_toilet_photos: 1 });
+      expect(rpc.mock.calls[1][1]).not.toHaveProperty('p_address');
+      expect(Object.keys(rpc.mock.calls[2][1] as object)).toHaveLength(12);
+      expect(remove.mock.calls.map((c) => c[0])).toEqual([
+        [`${UUID_A}/extra-1.jpg`, `${UUID_A}/extra-2.jpg`],
+        [`${UUID_A}/toilet.jpg`],
+      ]);
+      expect(result).toMatchObject({ toiletPhotosSaved: 0, extraPhotosSaved: 0, addressSaved: false });
+    });
+
+    it('слишком длинный адрес и замечание обрезаются до того, что принимает сервер', async () => {
+      const { options, rpc } = fakeClient();
+      await submitMapperPlace({ ...INPUT, address: 'а'.repeat(300), entranceNote: 'б'.repeat(700) }, options);
+
+      const sent = rpc.mock.calls[0][1] as { p_address: string; p_entrance_notes: string };
+      expect(sent.p_address).toHaveLength(200);
+      expect(sent.p_entrance_notes).toHaveLength(500);
+    });
+
+    it('отказ сервера убирает фасад и дополнительные фото', async () => {
+      const { options, remove } = fakeClient({
+        rpc: { data: null, error: { code: '22P02', message: 'submit_mapper_place: invalid card: address' } },
+      });
+      await expect(submitMapperPlace(RICH, options)).rejects.toMatchObject({ kind: 'card_invalid' });
+      expect(remove).toHaveBeenCalledWith([`${UUID_A}/facade.jpg`, `${UUID_A}/extra-1.jpg`, `${UUID_A}/extra-2.jpg`]);
+    });
+  });
 });

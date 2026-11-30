@@ -89,6 +89,162 @@ async function walkToData(user: ReturnType<typeof userEvent.setup>) {
 const openComfort = (user: ReturnType<typeof userEvent.setup>) =>
   user.click(screen.getByRole('button', { name: /Туалет и удобства/ }));
 
+describe('MapperFlow: пять ячеек для фото', () => {
+  afterEach(() => {
+    cleanup();
+    window.localStorage.clear();
+  });
+
+  const shot = (name: string) => new File([name], `${name}.jpg`, { type: 'image/jpeg' });
+  const camera = () => document.querySelector('input[capture]') as HTMLInputElement;
+  const cells = () => within(screen.getByRole('group', { name: 'Фото' }));
+
+  it('ячеек пять с первого экрана, пояснений к ним нет', () => {
+    setup(vi.fn());
+
+    expect(document.querySelectorAll('.nf-cell')).toHaveLength(5);
+    expect(cells().getAllByRole('button')).toHaveLength(1);
+    expect(cells().getByRole('button', { name: 'Добавить фото' })).toBeTruthy();
+    expect(screen.queryByText(/Одного снимка достаточно/)).toBeNull();
+    expect(screen.queryByText(/до 5|пять фото/i)).toBeNull();
+  });
+
+  it('снятое встаёт в ячейки по порядку, пятое последнее', async () => {
+    const user = userEvent.setup();
+    setup(vi.fn());
+
+    await walkToPhoto(user);
+    expect(cells().getByRole('button', { name: 'Фото входа, открыть' })).toBeTruthy();
+    expect(cells().getByRole('button', { name: 'Добавить фото' })).toBeTruthy();
+    expect(document.querySelectorAll('.nf-cell')).toHaveLength(5);
+
+    await user.upload(camera(), shot('steps'));
+    await cells().findByRole('button', { name: 'Фото 2, открыть' });
+    // Из галереи можно взять сразу несколько: лишние сверх пяти не берутся.
+    const gallery = document.querySelector('input[multiple]:not([capture])') as HTMLInputElement;
+    await user.upload(gallery, [shot('door'), shot('ramp'), shot('hall'), shot('sixth')]);
+    await cells().findByRole('button', { name: 'Фото 5, открыть' });
+
+    expect(cells().queryByRole('button', { name: 'Добавить фото' })).toBeNull();
+    expect(cells().getAllByRole('button')).toHaveLength(5);
+    // Прежней подписи о том, что уйдёт одно фото, больше нет.
+    expect(screen.queryByText(/уйдёт первое фото/)).toBeNull();
+  });
+
+  it('ячейка открывает фото на весь экран: листать, убрать, закрыть', async () => {
+    const user = userEvent.setup();
+    setup(vi.fn());
+
+    await walkToPhoto(user);
+    await user.upload(camera(), shot('steps'));
+    await user.upload(camera(), shot('door'));
+    await user.click(await cells().findByRole('button', { name: 'Фото 2, открыть' }));
+
+    const viewer = within(screen.getByRole('dialog', { name: 'Просмотр фото' }));
+    expect(viewer.getByText('2 из 3')).toBeTruthy();
+    await user.click(viewer.getByRole('button', { name: 'Следующее фото' }));
+    expect(viewer.getByText('3 из 3')).toBeTruthy();
+    expect((viewer.getByRole('button', { name: 'Следующее фото' }) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(viewer.getByRole('button', { name: 'Предыдущее фото' }));
+    expect(viewer.getByText('2 из 3')).toBeTruthy();
+
+    await user.click(viewer.getByRole('button', { name: /Убрать фото/ }));
+    expect(viewer.getByText('2 из 2')).toBeTruthy();
+    await user.click(viewer.getByRole('button', { name: 'Закрыть просмотр' }));
+
+    expect(screen.queryByRole('dialog', { name: 'Просмотр фото' })).toBeNull();
+    expect(cells().getAllByRole('button', { name: /открыть/ })).toHaveLength(2);
+    expect(cells().getByRole('button', { name: 'Добавить фото' })).toBeTruthy();
+  });
+
+  it('убрано фото входа: отметки «по фото» снимаются, помощник читает следующее', async () => {
+    const user = userEvent.setup();
+    const look = vi
+      .fn<AssistantEyes['look']>()
+      .mockResolvedValueOnce({ stepsVisible: 2, ramp: 'none', stepHeightCm: 15, doorWidthCm: null, say: 'Вижу две ступени.' })
+      .mockResolvedValueOnce({ stepsVisible: 1, ramp: 'permanent', stepHeightCm: null, doorWidthCm: 90, say: 'Вижу пандус.' });
+    render(
+      <MapperFlow
+        theme="light"
+        getCenter={() => ({ lat: 43, lng: 41 })}
+        eyes={{ look }}
+        submit={vi.fn()}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+        onOpenDay={vi.fn()}
+        onAnother={vi.fn()}
+      />,
+    );
+
+    await user.upload(camera(), photo);
+    await waitFor(() => expect(within(screen.getByRole('group', { name: 'Ступени' })).getByText('2')).toBeTruthy());
+    await user.upload(camera(), shot('ramp'));
+    await user.click(await cells().findByRole('button', { name: 'Фото входа, открыть' }));
+    await user.click(screen.getByRole('button', { name: /Убрать фото/ }));
+
+    await waitFor(() => expect(within(screen.getByRole('group', { name: 'Ступени' })).getByText('1')).toBeTruthy());
+    expect(look).toHaveBeenCalledTimes(2);
+    expect((look.mock.calls[1][0] as File).name).toBe('ramp.jpg');
+    expect((screen.getByLabelText(/Ширина двери, см/) as HTMLInputElement).value).toBe('90');
+    await screen.findByText('Вижу пандус.');
+  });
+
+  it('убрано единственное фото: экран снова просит снять вход', async () => {
+    const user = userEvent.setup();
+    setup(vi.fn());
+
+    await walkToPhoto(user);
+    await user.click(cells().getByRole('button', { name: 'Фото входа, открыть' }));
+    await user.click(screen.getByRole('button', { name: /Убрать фото/ }));
+
+    expect(screen.queryByRole('dialog', { name: 'Просмотр фото' })).toBeNull();
+    expect(screen.getByRole('button', { name: /Сфотографируйте вход/ })).toBeTruthy();
+    expect(cells().getAllByRole('button')).toHaveLength(1);
+  });
+
+  it('все снятые фото уходят в карточку: первое как вход, остальные следом', async () => {
+    const user = userEvent.setup();
+    const submit = vi
+      .fn()
+      .mockResolvedValue({ placeId: 'p1', storagePath: 'p1/facade.jpg', place: {}, extraPhotosSaved: 2 });
+    const { onSaved } = setup(submit);
+
+    await walkToData(user);
+    await user.upload(camera(), shot('steps'));
+    await user.upload(camera(), shot('door'));
+    await cells().findByRole('button', { name: 'Фото 3, открыть' });
+    await user.click(screen.getByRole('button', { name: /Всё верно, отправить/ }));
+    await screen.findByText(/на проверке/);
+
+    const sent = submit.mock.calls[0][0] as SubmitMapperPlaceInput;
+    await expectSamePhoto(sent.photo);
+    expect(sent.extraPhotos).toHaveLength(2);
+    expect(await sent.extraPhotos![0].text()).toBe('steps');
+    expect(await sent.extraPhotos![1].text()).toBe('door');
+    expect(screen.queryByText(/Не сохранилось/)).toBeNull();
+    // В счёте дня столько фото, сколько легло в карточку.
+    expect(onSaved.mock.calls[0][0].at(-1).photos).toBe(3);
+  });
+
+  it('дополнительные фото сервер не взял: об этом сказано одной строкой', async () => {
+    const user = userEvent.setup();
+    const submit = vi
+      .fn()
+      .mockResolvedValue({ placeId: 'p1', storagePath: 'p1/facade.jpg', place: {}, extraPhotosSaved: 0 });
+    const { onSaved } = setup(submit);
+
+    await walkToData(user);
+    await user.upload(camera(), shot('steps'));
+    await user.upload(camera(), shot('door'));
+    await cells().findByRole('button', { name: 'Фото 3, открыть' });
+    await user.click(screen.getByRole('button', { name: /Всё верно, отправить/ }));
+    await screen.findByText(/на проверке/);
+
+    expect(screen.getByText('Не сохранилось: дополнительные фото (2). Карточка ушла без этого.')).toBeTruthy();
+    expect(onSaved.mock.calls[0][0].at(-1).photos).toBe(1);
+  });
+});
+
 describe('MapperFlow: отправка на проверку', () => {
   afterEach(() => {
     cleanup();
@@ -218,7 +374,7 @@ describe('MapperFlow: отправка на проверку', () => {
     });
     expect(sent.toiletPhotos).toHaveLength(1);
     expect(await sent.toiletPhotos![0].text()).toBe('wc');
-    expect(screen.queryByText(/Фото туалета не сохранились/)).toBeNull();
+    expect(screen.queryByText(/Не сохранилось/)).toBeNull();
   });
 
   it('фото туалета сервер не взял: об этом сказано на экране', async () => {
@@ -235,7 +391,7 @@ describe('MapperFlow: отправка на проверку', () => {
     await user.click(await screen.findByRole('button', { name: /Всё верно, отправить/ }));
 
     await screen.findByText(/на проверке/);
-    expect(screen.getByText(/Фото туалета не сохранились/)).toBeTruthy();
+    expect(screen.getByText('Не сохранилось: фото туалета. Карточка ушла без этого.')).toBeTruthy();
   });
 
   it('помощник описывает фото туалета, если человек ещё ничего не написал', async () => {
@@ -504,7 +660,7 @@ describe('MapperFlow: отправка на проверку', () => {
     await user.click(screen.getByRole('button', { name: /Всё верно, отправить/ }));
     await screen.findByText(/на проверке/);
     expect(submit.mock.calls[0][0]).toMatchObject({ entranceNote: 'справа труба у порога. Звонок слева.' });
-    expect(screen.queryByText(/Замечание о входе не сохранилось/)).toBeNull();
+    expect(screen.queryByText(/Не сохранилось/)).toBeNull();
   });
 
   it('замечание о входе сервер не взял: об этом сказано на экране', async () => {
@@ -515,7 +671,7 @@ describe('MapperFlow: отправка на проверку', () => {
     await user.type(screen.getByLabelText(/Замечание о входе/), 'Крутой подъём к двери');
     await user.click(screen.getByRole('button', { name: /Всё верно, отправить/ }));
     await screen.findByText(/на проверке/);
-    expect(screen.getByText(/Замечание о входе не сохранилось/)).toBeTruthy();
+    expect(screen.getByText('Не сохранилось: замечание о входе. Карточка ушла без этого.')).toBeTruthy();
   });
 
   it('цвет метки идёт за данными входа, пока человек не выбрал сам', async () => {
