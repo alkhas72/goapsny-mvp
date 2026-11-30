@@ -3469,3 +3469,49 @@ button.nf-cell {
   font-size: 24px;
   cursor: pointer;
 }
+
+/* Путеводитель при первом входе и названия кружков. */
+.map-tour {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  cursor: pointer;
+}
+
+.map-tour-ring {
+  position: fixed;
+  border-radius: 999px;
+  box-shadow: 0 0 0 3px #eaf372, 0 0 0 9999px rgba(12, 14, 13, 0.6);
+  transition: all 0.25s ease;
+  pointer-events: none;
+}
+
+.map-name-tips {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  pointer-events: none;
+}
+
+.map-name-tag {
+  position: fixed;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: #161817;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.22);
+  pointer-events: none;
+  animation: map-name-in 0.22s ease-out both;
+}
+
+.map-name-tag.is-left { transform: translateY(-50%); transform-origin: right center; }
+.map-name-tag.is-right { transform: translateY(-50%); transform-origin: left center; }
+.map-name-tag.is-top { transform: translate(-50%, -100%); transform-origin: center bottom; }
+
+@keyframes map-name-in {
+  from { opacity: 0; scale: 0.6; }
+  to { opacity: 1; scale: 1; }
+}

@@ -2,6 +2,7 @@ import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MapLibreMap } from './map/MapLibreMap';
 import { MapHeader } from './MapHeader';
 import { MapFooter } from './MapFooter';
+import { ControlNameTips, MapTour, hasSeenTour } from './MapTour';
 import { MapFilters } from './MapFilters';
 import { MenuOverlay } from './MenuOverlay';
 import { PlaceSheet, type PlaceSheetState } from './PlaceSheet';
@@ -96,6 +97,13 @@ export function PublicMap() {
   const [sheetState, setSheetState] = useState<PlaceSheetState>('idle');
   const [sheetError, setSheetError] = useState<string | undefined>();
   const [menuOpen, setMenuOpen] = useState(false);
+  // Путеводитель при первом входе: ждёт, пока карта поставит свои кнопки.
+  const [tourOpen, setTourOpen] = useState(false);
+  useEffect(() => {
+    if (hasSeenTour()) return;
+    const id = window.setTimeout(() => setTourOpen(true), 1500);
+    return () => window.clearTimeout(id);
+  }, []);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [filters, setFilters] = useState<PlaceFilters>({
     categories: [],
@@ -669,6 +677,10 @@ export function PublicMap() {
             Закрыть
           </button>
         </div>
+      )}
+      <ControlNameTips />
+      {tourOpen && !menuOpen && !filtersOpen && !authOpen && !addOpen && (
+        <MapTour onDone={() => setTourOpen(false)} />
       )}
     </div>
   );
