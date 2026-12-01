@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { PhotoViewer } from './mapper/PhotoGallery';
 import { X, ChevronDown, ChevronRight, Ruler } from 'lucide-react';
 import { PLACE_TYPES, categoryName } from '../shared/index';
 import type { PublicPlace } from '../services/places';
@@ -44,6 +46,10 @@ export function PlaceSheet({
 }: PlaceSheetProps) {
   const sheetRef = useRef<HTMLElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  // Фото на весь экран: 0 — вход, дальше фото 2–5.
+  const [viewing, setViewing] = useState<number | null>(null);
+  const placeId = place?.id;
+  useEffect(() => setViewing(null), [placeId]);
 
   const handleClose = useCallback(() => {
     onClose();
@@ -58,6 +64,9 @@ export function PlaceSheet({
   }, [open, handleClose]);
 
   if (!open) return null;
+
+  const extraUrls = place?.extraPhotoUrls ?? [];
+  const viewerPhotos = place?.facadePhotoUrl ? [place.facadePhotoUrl, ...extraUrls].map((url) => ({ url })) : [];
 
   const partial = place ? isPartialPlace(place) || state === 'partial' : false;
 
@@ -147,7 +156,20 @@ export function PlaceSheet({
           )}
 
           {place.facadePhotoUrl ? (
-            <img src={place.facadePhotoUrl} alt={`Фасад: ${place.name}`} className="sheet-photo" />
+            <>
+              <button type="button" className="sheet-photo-open" aria-label="Открыть фото входа" onClick={() => setViewing(0)}>
+                <img src={place.facadePhotoUrl} alt={`Фасад: ${place.name}`} className="sheet-photo" />
+              </button>
+              {extraUrls.length > 0 && (
+                <div className="sheet-photo-row" role="group" aria-label="Ещё фото">
+                  {extraUrls.map((url, i) => (
+                    <button key={url} type="button" aria-label={`Фото ${i + 2}, открыть`} onClick={() => setViewing(i + 1)}>
+                      <img src={url} alt="" />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
           ) : (
             <div className="sheet-photo sheet-photo-missing" role="note">
               Фото недоступно
@@ -213,6 +235,12 @@ export function PlaceSheet({
           {measureLink}
         </>
       )}
+      {viewing !== null &&
+        viewerPhotos.length > 0 &&
+        createPortal(
+          <PhotoViewer photos={viewerPhotos} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />,
+          document.body,
+        )}
     </article>
   );
 }

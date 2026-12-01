@@ -10,6 +10,7 @@ import {
 } from '../../services/moderation';
 import type { Place } from '../../types';
 import { MapLibreMap } from '../map/MapLibreMap';
+import { PhotoViewer } from './PhotoGallery';
 
 interface ModerationQueueProps {
   theme: 'light' | 'dark';
@@ -89,6 +90,9 @@ export function ModerationQueue({
   const [cards, setCards] = useState<ModerationCard[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [index, setIndex] = useState(0);
+  // Фото карточки на весь экран (вход и фото 2–5).
+  const [viewing, setViewing] = useState<number | null>(null);
+  useEffect(() => setViewing(null), [index]);
   const [busy, setBusy] = useState<ModerationDecision | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -210,14 +214,23 @@ export function ModerationQueue({
         {state === 'ready' && card && (
           <article className="mq-card" key={card.place.id}>
             {card.photoUrl ? (
-              <img className="mq-photo" src={card.photoUrl} alt={`Фото входа: ${card.place.name}`} />
+              <button type="button" className="mq-photo-open" aria-label="Открыть фото входа" onClick={() => setViewing(0)}>
+                <img className="mq-photo" src={card.photoUrl} alt={`Фото входа: ${card.place.name}`} />
+              </button>
             ) : (
               <p className="mq-photo is-missing">Фото не загрузилось</p>
             )}
             {card.extraPhotoUrls.length > 0 && (
               <div className="mq-extra-photos">
                 {card.extraPhotoUrls.map((url, i) => (
-                  <img key={url} src={url} alt={`Фото ${i + 2}: ${card.place.name}`} />
+                  <button
+                    key={url}
+                    type="button"
+                    aria-label={`Фото ${i + 2}, открыть`}
+                    onClick={() => setViewing(card.photoUrl ? i + 1 : i)}
+                  >
+                    <img src={url} alt={`Фото ${i + 2}: ${card.place.name}`} />
+                  </button>
                 ))}
               </div>
             )}
@@ -315,6 +328,16 @@ export function ModerationQueue({
                 />
               </div>
             )}
+            {viewing !== null &&
+              createPortal(
+                <PhotoViewer
+                  photos={[...(card.photoUrl ? [card.photoUrl] : []), ...card.extraPhotoUrls].map((url) => ({ url }))}
+                  index={viewing}
+                  onIndex={setViewing}
+                  onClose={() => setViewing(null)}
+                />,
+                document.body,
+              )}
           </article>
         )}
       </div>

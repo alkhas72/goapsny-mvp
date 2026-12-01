@@ -68,10 +68,12 @@ export function PhotoViewer({
   onRemove,
   onClose,
 }: {
-  photos: ShotPhoto[];
+  /** Снятые фото или уже сохранённые (карточка места, очередь проверки): нужен только адрес. */
+  photos: { url: string }[];
   index: number;
   onIndex: (index: number) => void;
-  onRemove: (index: number) => void;
+  /** Без него кнопки «Убрать фото» нет: чужие и сохранённые фото только смотрят. */
+  onRemove?: (index: number) => void;
   onClose: () => void;
 }) {
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -155,9 +157,13 @@ export function PhotoViewer({
         <button type="button" className="nf-viewer-step" aria-label="Предыдущее фото" disabled={index === 0} onClick={() => onIndex(index - 1)}>
           <ChevronLeft size={22} aria-hidden="true" />
         </button>
-        <button type="button" className="nf-btn is-ghost" onClick={() => onRemove(index)}>
-          <Trash2 size={18} aria-hidden="true" /> Убрать фото
-        </button>
+        {onRemove ? (
+          <button type="button" className="nf-btn is-ghost" onClick={() => onRemove(index)}>
+            <Trash2 size={18} aria-hidden="true" /> Убрать фото
+          </button>
+        ) : (
+          <span />
+        )}
         <button
           type="button"
           className="nf-viewer-step"

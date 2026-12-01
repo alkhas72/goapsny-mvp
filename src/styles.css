@@ -3560,3 +3560,46 @@ button.nf-cell {
   from { opacity: 0; scale: 0.6; }
   to { opacity: 1; scale: 1; }
 }
+
+/* Фото места: вход крупно, фото 2–5 рядом миниатюрами; касание — на весь экран. */
+.sheet-photo-open,
+.mq-photo-open,
+.sheet-photo-row button,
+.mq-extra-photos button {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+
+.sheet-photo-open,
+.mq-photo-open {
+  width: 100%;
+}
+
+.sheet-photo-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.sheet-photo-row button {
+  flex: 0 0 64px;
+  height: 64px;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.sheet-photo-row img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* Просмотр, вынесенный поверх всего экрана (карточка места, очередь). */
+body > .nf-viewer {
+  position: fixed;
+  z-index: 2000;
+}

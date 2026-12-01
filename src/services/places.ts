@@ -81,6 +81,8 @@ export interface PublicPlace {
   updatedAt: string;
   facadePhotoUrl?: string | null;
   facadePhotoError?: boolean;
+  /** Фото 2–5 (вид extra), по порядку съёмки; читаются только в карточке места. */
+  extraPhotoUrls?: string[];
   /** Тип OSM (slug из PLACE_TYPES), если картограф его указал. */
   placeType?: string | null;
 }
@@ -323,19 +325,28 @@ export async function fetchPlaceById(placeId: string): Promise<PublicPlace | nul
   if (!data) return null;
 
   const row = data as PlaceRow;
-  const { data: photo } = await supabase
+  const { data: photoRows } = await supabase
     .from('photos')
     .select(PHOTO_COLUMNS)
     .eq('place_id', placeId)
-    .eq('kind', 'facade')
-    .maybeSingle();
+    .in('kind', ['facade', 'extra']);
+  const photos = (photoRows ?? []) as { storage_path: string; kind?: string }[];
 
+  const facade = photos.find((photo) => photo.kind === 'facade');
   let facadePhotoUrl: string | null = null;
-  if (photo?.storage_path) {
-    facadePhotoUrl = await signFacadePhoto(photo.storage_path);
+  if (facade?.storage_path) {
+    facadePhotoUrl = await signFacadePhoto(facade.storage_path);
   }
+  // extra-1.jpg … extra-4.jpg: по имени это и есть порядок съёмки.
+  const extraPaths = photos
+    .filter((photo) => photo.kind === 'extra')
+    .map((photo) => photo.storage_path)
+    .sort();
+  const extraPhotoUrls = (await Promise.all(extraPaths.map((path) => signFacadePhoto(path).catch(() => null)))).filter(
+    (url): url is string => !!url,
+  );
 
-  return mapPlaceRow(row, facadePhotoUrl ?? undefined);
+  return { ...mapPlaceRow(row, facadePhotoUrl ?? undefined), extraPhotoUrls };
 }
 
 export function rampLabel(rampType: RampType): string {
