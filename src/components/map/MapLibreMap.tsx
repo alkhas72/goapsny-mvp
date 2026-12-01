@@ -12,9 +12,11 @@ import type { PinMarkupInput } from './pinMarkup';
 import type { MapViewProps } from './types';
 import { MapViewControls } from './MapViewControls';
 import {
+  BASEMAP_MODES,
   BASEMAP_PALETTES,
   defaultLightPreset,
   LIGHT_PRESETS,
+  type BasemapMode,
   type BasemapPalette,
   type LightPreset,
 } from './goapsnyBasemap';
@@ -54,10 +56,11 @@ interface MapLook {
   palette: BasemapPalette;
   preset: LightPreset | null;
   threeD: boolean;
+  mode: BasemapMode;
 }
 
 function readLook(): MapLook {
-  const fallback: MapLook = { palette: 'gray', preset: null, threeD: false };
+  const fallback: MapLook = { palette: 'gray', preset: null, threeD: false, mode: 'map' };
   try {
     const raw = window.localStorage.getItem(LOOK_KEY);
     if (!raw) return fallback;
@@ -66,6 +69,7 @@ function readLook(): MapLook {
       palette: BASEMAP_PALETTES.includes(v.palette as BasemapPalette) ? (v.palette as BasemapPalette) : 'gray',
       preset: LIGHT_PRESETS.includes(v.preset as LightPreset) ? (v.preset as LightPreset) : null,
       threeD: v.threeD === true,
+      mode: BASEMAP_MODES.includes(v.mode as BasemapMode) ? (v.mode as BasemapMode) : 'map',
     };
   } catch {
     return fallback;
@@ -226,6 +230,7 @@ export function MapLibreMap({
     palette: look.palette,
     preset: look.preset ?? undefined,
     threeD,
+    mode: look.mode,
   };
   const updateLook = (patch: Partial<MapLook>) => {
     setLook((prev) => {
@@ -322,7 +327,7 @@ export function MapLibreMap({
     if (!map) return;
     map.setStyle(getVectorStyle(theme, styleOptions));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- styleOptions is derived from look
-  }, [theme, look.palette, look.preset, threeD]);
+  }, [theme, look.palette, look.preset, threeD, look.mode]);
 
   // 3D view tilts the camera; 2D returns it flat. The initial pitch is set
   // at construction, so only react to the user's toggle.
@@ -485,6 +490,8 @@ export function MapLibreMap({
           palette={look.palette}
           preset={look.preset ?? defaultLightPreset(theme)}
           threeD={look.threeD}
+          mode={look.mode}
+          onMode={(mode) => updateLook({ mode })}
           onPalette={(palette) => updateLook({ palette })}
           onPreset={(preset) => updateLook({ preset })}
           onThreeD={(threeD) => updateLook({ threeD })}

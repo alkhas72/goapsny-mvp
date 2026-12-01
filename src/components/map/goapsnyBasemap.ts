@@ -516,6 +516,34 @@ export function getPmtilesUrl(): string {
   return new URL(url, window.location.origin).href;
 }
 
+/** Подложка: своя схема, снимок со спутника или снимок с дорогами и подписями. */
+export type BasemapMode = 'map' | 'satellite' | 'hybrid';
+export const BASEMAP_MODES: readonly BasemapMode[] = ['map', 'satellite', 'hybrid'];
+
+const SATELLITE_SOURCE_ID = 'satellite';
+/** Снимки Esri World Imagery (растровые плитки, подпись обязательна). */
+export const SATELLITE_TILES = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+export const SATELLITE_ATTRIBUTION = 'Снимки © Esri, Maxar, Earthstar Geographics';
+
+/** Гибрид: со схемы остаются дороги, границы и подписи, всё остальное даёт снимок. */
+function hybridLayer(layer: Layer): Layer | null {
+  if (layer.type === 'symbol') {
+    return {
+      ...layer,
+      paint: {
+        ...layer.paint,
+        'text-color': '#ffffff',
+        'text-halo-color': 'rgba(0, 0, 0, 0.75)',
+        'text-halo-width': 1.4,
+      },
+    } as Layer;
+  }
+  if (layer.type === 'line' && /^(roads_|boundaries)/.test(layer.id) && !layer.id.includes('tunnels')) {
+    return { ...layer, paint: { ...layer.paint, 'line-opacity': 0.55 } } as Layer;
+  }
+  return null;
+}
+
 export interface BasemapOptions {
   /** Base palette the user picked; defaults to gray (Monochrome). */
   palette?: BasemapPalette;
@@ -523,6 +551,8 @@ export interface BasemapOptions {
   preset?: LightPreset;
   /** 3D view: extruded buildings (camera pitch is set by the map). */
   threeD?: boolean;
+  /** Подложка; по умолчанию своя схема. */
+  mode?: BasemapMode;
 }
 
 export function buildGoApsnyStyle(theme: BasemapTheme, options: BasemapOptions = {}): StyleSpecification {
@@ -554,6 +584,34 @@ export function buildGoApsnyStyle(theme: BasemapTheme, options: BasemapOptions =
   styleLayers = withLayerAfter(styleLayers, 'buildings', buildings3d(extrusionColor, threeD));
 
   const presetName = variant === 'mono' ? ` · ${palette} · ${presetId}` : '';
+  const mode = options.mode ?? 'map';
+  if (mode !== 'map') {
+    const satellite: Layer = { id: 'satellite', type: 'raster', source: SATELLITE_SOURCE_ID } as Layer;
+    const over =
+      mode === 'hybrid'
+        ? styleLayers.map(hybridLayer).filter((layer): layer is Layer => layer !== null)
+        : [];
+    return {
+      version: 8,
+      name: `GoApsny · ${mode}`,
+      glyphs: `${ASSETS}/fonts/{fontstack}/{range}.pbf`,
+      sprite: `${ASSETS}/sprites/v4/${sprite}`,
+      sources: {
+        [SATELLITE_SOURCE_ID]: {
+          type: 'raster',
+          tiles: [SATELLITE_TILES],
+          tileSize: 256,
+          maxzoom: 19,
+          attribution: SATELLITE_ATTRIBUTION,
+        },
+        [SOURCE_ID]: {
+          type: 'vector',
+          url: `pmtiles://${getPmtilesUrl()}`,
+        },
+      },
+      layers: [satellite, ...over],
+    };
+  }
   return {
     version: 8,
     name: `GoApsny · ${theme} · ${variant}${presetName}`,

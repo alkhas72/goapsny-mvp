@@ -11,7 +11,7 @@ describe('MapViewControls: вид карты', () => {
     const user = userEvent.setup();
     const onPalette = vi.fn();
     render(
-      <MapViewControls palette="gray" preset="day" threeD={false} onPalette={onPalette} onPreset={vi.fn()} onThreeD={vi.fn()} />,
+      <MapViewControls palette="gray" preset="day" threeD={false} mode="map" onMode={vi.fn()} onPalette={onPalette} onPreset={vi.fn()} onThreeD={vi.fn()} />,
     );
 
     expect(BASEMAP_PALETTES).toEqual(['gray', 'violet']);
@@ -21,5 +21,18 @@ describe('MapViewControls: вид карты', () => {
 
     await user.click(colours[1]);
     expect(onPalette).toHaveBeenCalledWith('violet');
+  });
+
+  it('подложка: схема, спутник, гибрид', async () => {
+    const user = userEvent.setup();
+    const onMode = vi.fn();
+    render(
+      <MapViewControls palette="gray" preset="day" threeD={false} mode="map" onMode={onMode} onPalette={vi.fn()} onPreset={vi.fn()} onThreeD={vi.fn()} />,
+    );
+    const modes = within(screen.getByRole('group', { name: 'Подложка' })).getAllByRole('button');
+    expect(modes.map((b) => b.getAttribute('aria-label'))).toEqual(['Схема', 'Спутник', 'Гибрид']);
+    expect(modes[0].getAttribute('aria-pressed')).toBe('true');
+    await user.click(modes[2]);
+    expect(onMode).toHaveBeenCalledWith('hybrid');
   });
 });

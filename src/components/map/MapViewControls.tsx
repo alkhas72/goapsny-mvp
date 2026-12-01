@@ -1,7 +1,9 @@
-import { Layers, Moon, Sun, Sunrise, Sunset, type LucideIcon } from 'lucide-react';
+import { Layers, Map as MapIcon, MapPinned, Moon, Satellite, Sun, Sunrise, Sunset, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import {
+  BASEMAP_MODES,
   BASEMAP_PALETTES,
+  type BasemapMode,
   LIGHT_PRESETS,
   PALETTE_SWATCH,
   type BasemapPalette,
@@ -11,6 +13,12 @@ import {
 const PALETTE_LABEL: Record<BasemapPalette, string> = {
   gray: 'Серая карта',
   violet: 'Сиреневая карта',
+};
+
+const MODE_META: Record<BasemapMode, { label: string; Icon: LucideIcon }> = {
+  map: { label: 'Схема', Icon: MapIcon },
+  satellite: { label: 'Спутник', Icon: Satellite },
+  hybrid: { label: 'Гибрид', Icon: MapPinned },
 };
 
 const PRESET_META: Record<LightPreset, { label: string; Icon: LucideIcon }> = {
@@ -24,6 +32,8 @@ interface MapViewControlsProps {
   palette: BasemapPalette;
   preset: LightPreset;
   threeD: boolean;
+  mode: BasemapMode;
+  onMode: (mode: BasemapMode) => void;
   onPalette: (palette: BasemapPalette) => void;
   onPreset: (preset: LightPreset) => void;
   onThreeD: (threeD: boolean) => void;
@@ -37,6 +47,8 @@ export function MapViewControls({
   palette,
   preset,
   threeD,
+  mode,
+  onMode,
   onPalette,
   onPreset,
   onThreeD,
@@ -57,6 +69,26 @@ export function MapViewControls({
       >
         <Layers size={20} strokeWidth={1.8} aria-hidden="true" />
       </button>
+      <div className="map-view-group" role="group" aria-label="Подложка">
+        {BASEMAP_MODES.map((m) => {
+          const { label, Icon } = MODE_META[m];
+          return (
+            <button
+              key={m}
+              type="button"
+              className={`map-view-btn${m === mode ? ' is-active' : ''}`}
+              aria-label={label}
+              title={label}
+              aria-pressed={m === mode}
+              data-touch-target="44"
+              onClick={() => onMode(m)}
+            >
+              <Icon size={20} strokeWidth={2} aria-hidden="true" />
+            </button>
+          );
+        })}
+      </div>
+
       <div className="map-view-group" role="group" aria-label="Цвет карты">
         {BASEMAP_PALETTES.map((p) => (
           <button
