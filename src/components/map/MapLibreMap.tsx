@@ -464,9 +464,15 @@ export function MapLibreMap({
       map.flyTo({ center: [pos.lng, pos.lat], zoom: SELECTED_ZOOM, essential: true });
 
       userMarkerRef.current?.remove();
+      // Внешний контейнер остаётся без position: relative, чтобы не перебивать
+      // .maplibregl-marker { position: absolute; top: 0; left: 0 } (на iPhone
+      // без обёртки точка «Где я» уползала в поток документа).
+      const wrapper = document.createElement('div');
+      wrapper.className = 'goapsny-user-marker';
       const pulse = document.createElement('div');
       pulse.className = 'user-marker-pulse';
-      userMarkerRef.current = new maplibregl.Marker({ element: pulse, anchor: 'center' })
+      wrapper.appendChild(pulse);
+      userMarkerRef.current = new maplibregl.Marker({ element: wrapper, anchor: 'center' })
         .setLngLat([pos.lng, pos.lat])
         .addTo(map);
       setUserLocationActive(true);
