@@ -263,6 +263,8 @@ export async function startLive(
   video.muted = true;
   video.playsInline = true;
   void video.play().catch(() => undefined);
+  // Safari на iPhone может приостановить AudioContext после открытия микрофона.
+  if (audioContext.state === 'suspended') void audioContext.resume().catch(() => undefined);
 
   let stopped = false;
   let ready = false;
@@ -315,6 +317,7 @@ export async function startLive(
   const play = (base64: string) => {
     const samples = pcm16Base64ToFloat(base64);
     if (samples.length === 0) return;
+    if (audioContext.state === 'suspended') void audioContext.resume().catch(() => undefined);
     const buffer = audioContext.createBuffer(1, samples.length, SPEAKER_RATE);
     buffer.getChannelData(0).set(samples);
     const node = audioContext.createBufferSource();

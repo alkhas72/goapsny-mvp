@@ -85,9 +85,17 @@ export async function verifyEmailOtp(email: string, token: string): Promise<Sess
 }
 
 export async function signOutPublicUser(): Promise<void> {
+  forgetIdentity();
   if (!isSupabaseConfigured()) return;
   const supabase = getSupabaseClient();
-  await supabase.auth.signOut();
+  try {
+    const result = await supabase.auth.signOut();
+    if (result?.error) {
+      await supabase.auth.signOut({ scope: 'local' });
+    }
+  } catch {
+    await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
+  }
 }
 
 /** Кто вошёл на этом устройстве: этого хватает, чтобы открыть кабинет и найти отложенные объекты. */

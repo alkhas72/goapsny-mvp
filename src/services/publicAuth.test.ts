@@ -135,12 +135,26 @@ describe('verifyEmailOtp', () => {
 describe('signOutPublicUser', () => {
   beforeEach(() => {
     signOut.mockReset();
+    localStorage.clear();
   });
 
   it('calls auth.signOut', async () => {
     signOut.mockResolvedValueOnce({ error: null });
     await signOutPublicUser();
-    expect(signOut).toHaveBeenCalled();
+    expect(signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to local signOut and clears remembered identity when offline', async () => {
+    localStorage.setItem('goapsny_identity_v1', JSON.stringify({ id: 'u1', email: 'user@example.com' }));
+    signOut
+      .mockResolvedValueOnce({ error: new AuthRetryableFetchError('Failed to fetch', 0) })
+      .mockResolvedValueOnce({ error: null });
+
+    await signOutPublicUser();
+
+    expect(rememberedIdentity()).toBeNull();
+    expect(signOut).toHaveBeenNthCalledWith(1);
+    expect(signOut).toHaveBeenNthCalledWith(2, { scope: 'local' });
   });
 });
 

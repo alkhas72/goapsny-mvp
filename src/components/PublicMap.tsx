@@ -101,11 +101,11 @@ export function PublicMap() {
   // Путеводитель при первом входе: ждёт, пока карта поставит свои кнопки.
   const [tourOpen, setTourOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [filters, setFilters] = useState<PlaceFilters>({
+  const [filters, setFilters] = useState<PlaceFilters>(() => ({
     categories: [],
     status: 'all',
-    query: '',
-  });
+    query: typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('q')?.trim() ?? '' : '',
+  }));
   const [cabinetNote, setCabinetNote] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);

@@ -5,6 +5,11 @@
       "source": "/public.html",
       "destination": "/",
       "permanent": true
+    },
+    {
+      "source": "/search",
+      "destination": "/",
+      "permanent": false
     }
   ],
   "functions": {
