@@ -2222,6 +2222,8 @@ button.logo-container {
 }
 
 .nf-live.is-on {
+  display: flex;
+  flex-direction: column;
   position: relative;
   flex: 0 0 44%;
   min-height: 220px;
