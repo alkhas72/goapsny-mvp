@@ -1,5 +1,5 @@
-import { Camera, ChevronLeft, ChevronRight, Trash2, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { Camera, ChevronLeft, ChevronRight, Trash2, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 export interface ShotPhoto {
   file: File;
@@ -8,7 +8,7 @@ export interface ShotPhoto {
 
 /** Как фото называется для человека с экранным диктором: первое всегда вход. */
 function photoName(index: number): string {
-  return index === 0 ? 'Фото входа' : `Фото ${index + 1}`;
+  return index === 0 ? "Фото входа" : `Фото ${index + 1}`;
 }
 
 /**
@@ -46,12 +46,20 @@ export function PhotoCells({
         }
         if (i === photos.length) {
           return (
-            <button key={`next-${i}`} type="button" className="nf-cell is-next" aria-label="Добавить фото" onClick={onAdd}>
+            <button
+              key={`next-${i}`}
+              type="button"
+              className="nf-cell is-next"
+              aria-label="Добавить фото"
+              onClick={onAdd}
+            >
               <Camera size={20} aria-hidden="true" />
             </button>
           );
         }
-        return <span key={`empty-${i}`} className="nf-cell" aria-hidden="true" />;
+        return (
+          <span key={`empty-${i}`} className="nf-cell" aria-hidden="true" />
+        );
       })}
     </div>
   );
@@ -94,7 +102,7 @@ export function PhotoViewer({
     }
     const left = index * track.clientWidth;
     if (Math.abs(track.scrollLeft - left) >= 2) moving.current = index;
-    track.scrollTo?.({ left, behavior: opened.current ? 'smooth' : 'auto' });
+    track.scrollTo?.({ left, behavior: opened.current ? "smooth" : "auto" });
     opened.current = true;
   }, [index, photos.length]);
 
@@ -107,23 +115,34 @@ export function PhotoViewer({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === "Escape") {
         event.stopPropagation();
         onClose();
-      } else if (event.key === 'ArrowLeft' && index > 0) onIndex(index - 1);
-      else if (event.key === 'ArrowRight' && index < photos.length - 1) onIndex(index + 1);
+      } else if (event.key === "ArrowLeft" && index > 0) onIndex(index - 1);
+      else if (event.key === "ArrowRight" && index < photos.length - 1)
+        onIndex(index + 1);
     };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [index, photos.length, onClose, onIndex]);
 
   return (
-    <div className="nf-viewer" role="dialog" aria-modal="true" aria-label="Просмотр фото">
+    <div
+      className="nf-viewer"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Просмотр фото"
+    >
       <header className="nf-viewer-top">
         <span aria-live="polite">
           {index + 1} из {photos.length}
         </span>
-        <button ref={closeRef} type="button" aria-label="Закрыть просмотр" onClick={onClose}>
+        <button
+          ref={closeRef}
+          type="button"
+          aria-label="Закрыть просмотр"
+          onClick={onClose}
+        >
           <X size={22} aria-hidden="true" />
         </button>
       </header>
@@ -138,42 +157,65 @@ export function PhotoViewer({
           const track = event.currentTarget;
           if (track.clientWidth === 0) return;
           if (moving.current != null) {
-            if (Math.abs(track.scrollLeft - moving.current * track.clientWidth) < 2) moving.current = null;
+            if (
+              Math.abs(track.scrollLeft - moving.current * track.clientWidth) <
+              2
+            )
+              moving.current = null;
             return;
           }
-          const at = Math.min(photos.length - 1, Math.max(0, Math.round(track.scrollLeft / track.clientWidth)));
+          const at = Math.min(
+            photos.length - 1,
+            Math.max(0, Math.round(track.scrollLeft / track.clientWidth)),
+          );
           if (at === index) return;
           swiped.current = true;
           onIndex(at);
         }}
       >
         {photos.map((photo, i) => (
-          <div key={photo.url} className="nf-viewer-slide" aria-hidden={i !== index}>
+          <div
+            key={photo.url}
+            className="nf-viewer-slide"
+            aria-hidden={i !== index}
+          >
             <img src={photo.url} alt={photoName(i)} />
           </div>
         ))}
       </div>
-      <footer className="nf-viewer-foot">
-        <button type="button" className="nf-viewer-step" aria-label="Предыдущее фото" disabled={index === 0} onClick={() => onIndex(index - 1)}>
-          <ChevronLeft size={22} aria-hidden="true" />
-        </button>
-        {onRemove ? (
-          <button type="button" className="nf-btn is-ghost" onClick={() => onRemove(index)}>
-            <Trash2 size={18} aria-hidden="true" /> Убрать фото
+      {(onRemove || photos.length > 1) && (
+        <footer className="nf-viewer-foot">
+          <button
+            type="button"
+            className="nf-viewer-step"
+            aria-label="Предыдущее фото"
+            disabled={index === 0}
+            onClick={() => onIndex(index - 1)}
+          >
+            <ChevronLeft size={22} aria-hidden="true" />
           </button>
-        ) : (
-          <span />
-        )}
-        <button
-          type="button"
-          className="nf-viewer-step"
-          aria-label="Следующее фото"
-          disabled={index >= photos.length - 1}
-          onClick={() => onIndex(index + 1)}
-        >
-          <ChevronRight size={22} aria-hidden="true" />
-        </button>
-      </footer>
+          {onRemove ? (
+            <button
+              type="button"
+              className="nf-btn is-ghost"
+              onClick={() => onRemove(index)}
+            >
+              <Trash2 size={18} aria-hidden="true" /> Убрать фото
+            </button>
+          ) : (
+            <span style={{ flex: 1 }} aria-hidden="true" />
+          )}
+          <button
+            type="button"
+            className="nf-viewer-step"
+            aria-label="Следующее фото"
+            disabled={index >= photos.length - 1}
+            onClick={() => onIndex(index + 1)}
+          >
+            <ChevronRight size={22} aria-hidden="true" />
+          </button>
+        </footer>
+      )}
     </div>
   );
 }
