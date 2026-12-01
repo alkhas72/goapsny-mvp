@@ -2064,7 +2064,8 @@
 }
 
 /* Светофор в цвет остальных кнопок карты (Алхас, 1.12: «не выбиваться из общей канвы»). */
-[data-skin='living'] .map-legend-light {
+[data-skin='living'] .map-legend-light,
+[data-skin='living'] .map-legend-ramp {
   background: var(--stage-glass);
   color: var(--stage-ink);
   backdrop-filter: blur(14px);
@@ -2072,17 +2073,21 @@
   box-shadow: 0 12px 26px rgba(22, 24, 23, 0.16);
 }
 
-[data-skin='living'] .map-legend-light .map-legend-row {
+[data-skin='living'] .map-legend-light .map-legend-row,
+[data-skin='living'] .map-legend-ramp .map-legend-row {
   color: var(--stage-ink);
 }
 
 /* Корпус светофора тем же цветом, что кнопки рядом (тинт настроения). */
-[data-skin='living'] .map-legend-light {
+[data-skin='living'] .map-legend-light,
+[data-skin='living'] .map-legend-ramp {
   background: rgba(255, 255, 255, 0.86);
 }
-[data-skin='living'][data-tint]:not([data-mood='night']) .map-legend-light {
+[data-skin='living'][data-tint]:not([data-mood='night']) .map-legend-light,
+[data-skin='living'][data-tint]:not([data-mood='night']) .map-legend-ramp {
   background: var(--tint-c);
 }
-[data-skin='living'][data-mood='night'] .map-legend-light {
+[data-skin='living'][data-mood='night'] .map-legend-light,
+[data-skin='living'][data-mood='night'] .map-legend-ramp {
   background: rgba(22, 33, 27, 0.86);
 }

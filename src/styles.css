@@ -3647,8 +3647,8 @@ body > .nf-viewer {
   z-index: 2000;
 }
 
-/* Светофор слева (Алхас, 1.12): три огня в тёмном корпусе, как настоящий
-   светофор, и отдельный пурпурный кружок приставного пандуса под ним. */
+/* Светофор слева (Алхас, 1.12): три огня в корпусе шириной с логотип (44 px)
+   и отдельное круглое окошко с пурпурной точкой приставного пандуса под ним. */
 .map-legend {
   position: absolute;
   left: 14px;
@@ -3664,22 +3664,18 @@ body > .nf-viewer {
 .map-legend-light {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 5px;
-  border-radius: 27px;
-  background: rgba(255, 255, 255, 0.94);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+  gap: 0;
+  padding: 0;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 8px 22px rgba(22, 24, 23, 0.14);
 }
 
-/* Пурпурная точка стоит сама по себе, без подложки (Алхас, 1.12). */
-.map-legend-ramp .map-legend-row {
-  padding: 0 7px;
-}
-
-.map-legend-ramp .map-legend-dot {
-  width: 30px;
-  height: 30px;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
+/* Пурпурная точка в таком же круглом окошке 44 px, как логотип и кнопки (Алхас, 1.12). */
+.map-legend-ramp {
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 8px 22px rgba(22, 24, 23, 0.14);
 }
 
 .map-legend-row {
@@ -3717,14 +3713,9 @@ body > .nf-viewer {
 }
 
 .map-legend-ramp .map-legend-row.is-on .map-legend-dot {
-  transform: scale(1.2);
+  box-shadow: 0 0 0 3px #ffffff;
 }
 
-.map-legend-ramp .map-legend-label {
-  padding: 4px 10px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.94);
-}
 
 .map-legend.is-open .map-legend-row {
   padding-right: 16px;
