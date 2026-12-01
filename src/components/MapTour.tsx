@@ -14,18 +14,52 @@ export type TourShow = 'add' | 'place' | 'search' | 'menu' | 'view' | 'cabinet';
 export interface ControlName {
   selector: string;
   name: string;
+  /** Одна строка в знакомстве: что человек найдёт за кружком. */
+  hint: string;
   show?: TourShow;
 }
 
+// Название и строка под ним — по образцу подсказок Garmin Connect и Binance
+// в Mobbin (заголовок, одна строка о том, что внутри, номер шага).
 export const CONTROL_NAMES: ControlName[] = [
-  { selector: '.map-pin-button', name: 'Место: цвет — доступность', show: 'place' },
-  { selector: '.public-search-btn', name: 'Поиск', show: 'search' },
-  { selector: '.public-top-rail [aria-label="Меню"]', name: 'Меню', show: 'menu' },
-  { selector: '.map-view-toggle', name: 'Вид карты', show: 'view' },
-  { selector: '.maplibregl-ctrl-group', name: 'Масштаб' },
-  { selector: '.gps-locate-btn', name: 'Где я' },
-  { selector: '.lv-dome, .public-add-btn', name: 'Добавить место', show: 'add' },
-  { selector: '.footer-cabinet-btn', name: 'Кабинет', show: 'cabinet' },
+  {
+    selector: '.map-pin-button',
+    name: 'Место',
+    hint: 'Цвет кружка — доступность: зелёный — можно заехать, жёлтый — частично, красный — нет.',
+    show: 'place',
+  },
+  {
+    selector: '.public-search-btn',
+    name: 'Поиск',
+    hint: 'Найдите место по названию или улице и отберите только доступные.',
+    show: 'search',
+  },
+  {
+    selector: '.public-top-rail [aria-label="Меню"]',
+    name: 'Меню',
+    hint: 'Добавить локацию, заказать мобильный пандус, сменить фон.',
+    show: 'menu',
+  },
+  {
+    selector: '.map-view-toggle',
+    name: 'Вид карты',
+    hint: 'Светлая или тёмная карта, объёмные дома и время суток.',
+    show: 'view',
+  },
+  { selector: '.maplibregl-ctrl-group', name: 'Масштаб', hint: 'Приблизить или отдалить карту.' },
+  { selector: '.gps-locate-btn', name: 'Где я', hint: 'Покажет на карте, где вы сейчас.' },
+  {
+    selector: '.lv-dome, .public-add-btn',
+    name: 'Добавить место',
+    hint: 'Сфотографируйте вход, и место появится на карте после проверки.',
+    show: 'add',
+  },
+  {
+    selector: '.footer-cabinet-btn',
+    name: 'Кабинет',
+    hint: 'Ваши добавленные места и то, что ещё на проверке.',
+    show: 'cabinet',
+  },
 ];
 
 const STORAGE_KEY = 'goapsny_tour_v1';
@@ -72,6 +106,23 @@ function NameTag({ rect, name }: { rect: Box; name: string }) {
   return (
     <span className={`map-name-tag is-${place.side}`} style={place.style}>
       {name}
+    </span>
+  );
+}
+
+/** Карточка шага: название, строка о том, что внутри, номер шага. */
+function TourCard({ item, step, total, rect }: { item: ControlName; step: number; total: number; rect: Box | null }) {
+  const place = rect ? labelPlace(rect, window.innerWidth) : null;
+  return (
+    <span
+      className={`map-tour-card ${place ? `is-${place.side}` : 'is-banner'}`}
+      style={place?.style}
+    >
+      <b>{item.name}</b>
+      <span>{item.hint}</span>
+      <small>
+        {step} из {total}
+      </small>
     </span>
   );
 }
@@ -140,9 +191,7 @@ export function MapTour({
       onClick={next}
     >
       {item.show ? (
-        <span key={index} className="map-name-tag is-banner">
-          {item.name}
-        </span>
+        <TourCard key={index} item={item} step={index + 1} total={items.length} rect={null} />
       ) : (
         <>
           <div
@@ -150,7 +199,7 @@ export function MapTour({
             style={{ top: rect.top - pad, left: rect.left - pad, width: rect.width + pad * 2, height: rect.height + pad * 2 }}
             aria-hidden="true"
           />
-          <NameTag key={index} rect={rect} name={item.name} />
+          <TourCard key={index} item={item} step={index + 1} total={items.length} rect={rect} />
         </>
       )}
     </div>
