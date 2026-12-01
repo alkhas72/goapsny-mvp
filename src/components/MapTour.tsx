@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { calloutPlace, type CalloutPlace } from '../utils/calloutPlace';
 
 /**
  * Названия кружков карты (слово Алхаса 30.11).
  *
  * При первом входе путеводитель по очереди подсвечивает каждый кружок и
- * выдвигает рядом его название; касание в любом месте ведёт к следующему,
- * кнопок нет. И потом при каждом нажатии на кружок название снова коротко
+ * ставит рядом выноску с хвостиком к нему; касание в любом месте ведёт
+ * дальше, кнопок нет. Кружок со своим окном открывает его вторым касанием. И потом при каждом нажатии на кружок название снова коротко
  * выезжает рядом, как «GoApsny» у логотипа.
  */
 /** Что показать на шаге знакомства: кружок открывается и показывает своё. */
@@ -110,14 +111,37 @@ function NameTag({ rect, name }: { rect: Box; name: string }) {
   );
 }
 
-/** Карточка шага: название, строка о том, что внутри, номер шага. */
-function TourCard({ item, step, total, rect }: { item: ControlName; step: number; total: number; rect: Box | null }) {
-  const place = rect ? labelPlace(rect, window.innerWidth) : null;
+/** Выноска шага: название, строка о том, что внутри, номер шага и хвостик к кружку. */
+function TourCard({ item, step, total, rect }: { item: ControlName; step: number; total: number; rect: Box }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [place, setPlace] = useState<CalloutPlace | null>(null);
+
+  // Высота выноски зависит от текста: место считается по уже отрисованной.
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    setPlace(
+      calloutPlace(
+        rect,
+        { width: window.innerWidth, height: window.innerHeight },
+        { width: node.offsetWidth, height: node.offsetHeight },
+      ),
+    );
+  }, [rect, item]);
+
+  const tailStyle = !place
+    ? undefined
+    : place.side === 'below' || place.side === 'above'
+      ? { left: place.tail }
+      : { top: place.tail };
+
   return (
     <span
-      className={`map-tour-card ${place ? `is-${place.side}` : 'is-banner'}`}
-      style={place?.style}
+      ref={ref}
+      className={`map-tour-card${place ? ` is-${place.side}` : ' is-measuring'}`}
+      style={place ? { left: place.left, top: place.top } : undefined}
     >
+      <i className="map-tour-tail" style={tailStyle} aria-hidden="true" />
       <b>{item.name}</b>
       <span>{item.hint}</span>
       <small>
@@ -140,6 +164,8 @@ export function MapTour({
 }) {
   const [index, setIndex] = useState(0);
   const [rect, setRect] = useState<Box | null>(null);
+  // Сначала выноска показывает на кружок, по касанию кружок открывает своё окно.
+  const [opened, setOpened] = useState(false);
   // Обработчики в ссылках: шаг срабатывает один раз на смену номера,
   // а не на каждую перерисовку карты.
   const handlers = useRef({ onShow, onHide, onDone });
@@ -168,31 +194,39 @@ export function MapTour({
     // Рамка подсветки меряется по самому кружку на экране.
     const r = target.getBoundingClientRect();
     setRect({ top: r.top, left: r.left, width: r.width, height: r.height });
-    const show = items[index].show;
-    if (show) handlers.current.onShow?.(show);
   }, [index, items, finish]);
 
   if (!rect || index >= items.length) return null;
   const item = items[index];
   const pad = 6;
   const next = () => {
-    if (item.show) handlers.current.onHide?.();
+    if (item.show && !opened) {
+      // Выноска уходит, кружок открывает своё окно; следующее касание ведёт дальше.
+      setOpened(true);
+      handlers.current.onShow?.(item.show);
+      return;
+    }
+    if (opened) handlers.current.onHide?.();
     // Окно закрывается, следующий кружок подсвечивается после его ухода.
-    window.setTimeout(() => setIndex((i) => i + 1), item.show ? 260 : 0);
+    window.setTimeout(
+      () => {
+        setOpened(false);
+        setIndex((i) => i + 1);
+      },
+      opened ? 260 : 0,
+    );
   };
 
   return (
     <div
-      className={`map-tour${item.show ? ' is-showing' : ''}`}
+      className={`map-tour${opened ? ' is-showing' : ''}`}
       role="dialog"
       aria-modal="true"
       aria-label={`Знакомство с картой: ${item.name}`}
       data-step={index}
       onClick={next}
     >
-      {item.show ? (
-        <TourCard key={index} item={item} step={index + 1} total={items.length} rect={null} />
-      ) : (
+      {opened ? null : (
         <>
           <div
             className="map-tour-ring"
