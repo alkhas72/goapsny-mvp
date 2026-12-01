@@ -15,7 +15,7 @@ import { loadModuleFlags } from './modules/registry';
 // для всех и грозила белым экраном там, где домен недоступен.
 // ensureTelegramSdk сам решает, нужен ли SDK, и не ждёт его дольше таймаута.
 async function bootstrap() {
-  // Оболочка «живой интерфейс» включается адресом ?skin=living; по умолчанию вид прежний.
+  // Оболочка «живой интерфейс» стоит по умолчанию; прежний вид открывается адресом ?skin=classic.
   initSkin();
   // Аварийный выключатель модулей: /modules.json. Сбой чтения карту не задерживает дольше 1,5 с.
   await Promise.all([ensureTelegramSdk(), loadModuleFlags()]);

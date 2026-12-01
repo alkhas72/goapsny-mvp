@@ -1,7 +1,7 @@
 /**
- * Включаемая оболочка «живой интерфейс» (эталон — «Суфлёр АИС», тот же стиль
- * у Stopgap). Вид по умолчанию не меняется: оболочка включается адресом
- * `?skin=living` и выключается `?skin=classic`; выбор помнится в браузере.
+ * Оболочка «живой интерфейс» (эталон — «Суфлёр АИС», тот же стиль у Stopgap).
+ * С выхода в бой 1.12.2026 она стоит по умолчанию; прежний вид открывается
+ * адресом `?skin=classic`, обратно `?skin=living`; выбор помнится в браузере.
  *
  * Имена настроений и переменных общие со Stopgap
  * (goapsny-stopgap, `src/skin-living.css`).
@@ -41,7 +41,9 @@ export function isMood(value: string | null): value is Mood {
 export function resolveSkin(search: string, stored: string | null): Skin {
   const fromUrl = new URLSearchParams(search).get('skin');
   if (fromUrl === 'living' || fromUrl === 'classic') return fromUrl;
-  return stored === 'living' ? 'living' : 'classic';
+  // Бой 1.12.2026: живой интерфейс стал видом по умолчанию; прежний вид
+  // остаётся по адресу ?skin=classic и помнится, пока его не сменят.
+  return stored === 'classic' ? 'classic' : 'living';
 }
 
 export function resolveMood(search: string, stored: string | null): Mood {

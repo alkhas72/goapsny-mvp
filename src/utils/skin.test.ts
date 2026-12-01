@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { resolveMood, resolveSkin } from './skin';
 
 describe('resolveSkin', () => {
-  it('по умолчанию прежний вид', () => {
-    expect(resolveSkin('', null)).toBe('classic');
+  it('по умолчанию живой интерфейс', () => {
+    expect(resolveSkin('', null)).toBe('living');
   });
 
   it('адрес включает и выключает оболочку', () => {
@@ -15,8 +15,13 @@ describe('resolveSkin', () => {
     expect(resolveSkin('?mapper=1', 'living')).toBe('living');
   });
 
-  it('неизвестное значение не включает оболочку', () => {
-    expect(resolveSkin('?skin=neon', null)).toBe('classic');
+  it('прежний вид помнится, пока его не сменят адресом', () => {
+    expect(resolveSkin('', 'classic')).toBe('classic');
+    expect(resolveSkin('?skin=living', 'classic')).toBe('living');
+  });
+
+  it('неизвестное значение оставляет вид по умолчанию', () => {
+    expect(resolveSkin('?skin=neon', null)).toBe('living');
   });
 });
 
