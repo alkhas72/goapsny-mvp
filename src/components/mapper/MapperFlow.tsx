@@ -442,7 +442,48 @@ export function MapperFlow({
     if (measure.steps != null) entrance.steps = measure.steps;
     if (measure.stepHeightCm != null) entrance.stepHeightCm = measure.stepHeightCm;
     if (measure.doorWidthCm != null) entrance.doorWidthCm = measure.doorWidthCm;
+    if (measure.ramp) entrance.ramp = measure.ramp;
     tell(entrance, true);
+    if (measure.note) {
+      setEntranceNote(measure.note);
+      setEntranceNoteAi(true);
+    }
+    const nextAmenities: Partial<Amenities> = {};
+    if (measure.elevator) nextAmenities.elevator = measure.elevator;
+    if (measure.accessibleParking) nextAmenities.accessibleParking = measure.accessibleParking;
+    if (measure.insideSteps) nextAmenities.insideSteps = measure.insideSteps;
+    if (measure.insideDoorsWide) nextAmenities.insideDoorsWide = measure.insideDoorsWide;
+    if (measure.toilet) nextAmenities.toilet = measure.toilet;
+    if (measure.toiletAccessible) nextAmenities.toiletAccessible = measure.toiletAccessible;
+    if (measure.toiletGrabBars) nextAmenities.toiletGrabBars = measure.toiletGrabBars;
+    if (measure.toiletDoorWide) nextAmenities.toiletDoorWide = measure.toiletDoorWide;
+    if (measure.handWash) nextAmenities.handWash = measure.handWash;
+    if (measure.toiletNote) nextAmenities.toiletNote = measure.toiletNote;
+    if (Object.keys(nextAmenities).length > 0) {
+      setAmenities((cur) => ({ ...cur, ...nextAmenities }));
+      if (
+        measure.toilet ||
+        measure.toiletAccessible ||
+        measure.toiletGrabBars ||
+        measure.toiletDoorWide ||
+        measure.handWash ||
+        measure.toiletNote
+      ) {
+        setComfortOpen(true);
+      }
+    }
+  };
+
+  const addLiveFrame = (file: File) => {
+    const first = photos.length === 0;
+    const url = URL.createObjectURL(file);
+    photoUrls.current.push(url);
+    setPhotos((p) => [...p, { file, url }].slice(0, MAX_PHOTOS));
+    if (first) {
+      getBrowserLocation()
+        .then((at) => setPoint((now) => now ?? at))
+        .catch(() => setPoint((now) => now ?? getCenter()));
+    }
   };
 
   /** Что сейчас в анкете: помощник видит это и не спрашивает заново. */
@@ -1264,7 +1305,7 @@ export function MapperFlow({
           ask={ask}
         />
       )}
-      {canLive && <LivePanel ref={liveRef} onMeasure={applyLive} liveToken={liveToken} liveStart={liveStart} />}
+      {canLive && <LivePanel ref={liveRef} onMeasure={applyLive} onFrame={addLiveFrame} liveToken={liveToken} liveStart={liveStart} />}
 
       {!done && viewing != null && photos[viewing] && (
         <PhotoViewer

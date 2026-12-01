@@ -25,27 +25,54 @@ const READY_FALLBACK_MS = 3000;
 
 export const LIVE_INSTRUCTION = [
   'Ты цифровой помощник координатора карты доступности GoApsny (Абхазия). Говоришь по-русски, коротко и по делу.',
-  'Координатор стоит у входа в здание и показывает его камерой. Помоги описать вход для человека на коляске:',
-  'сколько ступеней, какова высота самой высокой ступени, какова ширина дверного проёма, есть ли пандус или подъёмник.',
-  'Сантиметры оценивай по знакомым предметам в кадре и называй как примерные. Если видно плохо, попроси подойти или показать ближе.',
+  'Координатор показывает объект камерой и комментирует голосом. Помоги зафиксировать факты входа и здания для человека на коляске:',
+  'сколько ступеней, высота самой высокой ступени, ширина дверного проёма, пандус, поручни, лифт, парковка, проходы внутри, туалет.',
+  'Не угадывай название, категорию и тип места — только факты входа и здания.',
+  'Сантиметры оценивай по знакомым предметам в кадре и называй как примерные. Если видно плохо, мягко попроси показать ближе.',
   'Граница низкой ступени 5 сантиметров, дверь для коляски от 80 сантиметров.',
-  'Когда цифры названы и координатор согласен, вызови функцию save_measure. Это предварительный замер, окончательный делают рулеткой.',
+  'Когда факты названы и координатор согласен, вызови функцию save_measure. Это предварительный замер, человек сможет поправить любое поле.',
 ].join(' ');
 
-/** Что помощник записал в разговоре: предварительный замер входа. */
+export type LiveRamp = 'none' | 'permanent' | 'portable_available' | 'portable_on_request' | 'lift';
+export type LiveYesNo = 'yes' | 'no';
+export type LiveToiletAcc = 'yes' | 'partial' | 'no';
+
+/** Что помощник записал в разговоре: факты входа и здания. */
 export interface LiveMeasure {
   steps: number | null;
   stepHeightCm: number | null;
   doorWidthCm: number | null;
+  ramp?: LiveRamp | null;
+  elevator?: LiveYesNo | null;
+  accessibleParking?: LiveYesNo | null;
+  insideSteps?: LiveYesNo | null;
+  insideDoorsWide?: LiveYesNo | null;
+  toilet?: LiveYesNo | null;
+  toiletAccessible?: LiveToiletAcc | null;
+  toiletGrabBars?: LiveYesNo | null;
+  toiletDoorWide?: LiveYesNo | null;
+  handWash?: LiveYesNo | null;
+  toiletNote?: string | null;
   note: string | null;
 }
 
-/** Те же цифры словами, как их видит человек. */
+const RAMP_WORDS: Record<LiveRamp, string> = {
+  none: 'без пандуса',
+  permanent: 'стационарный пандус',
+  lift: 'подъёмник',
+  portable_available: 'приставной пандус',
+  portable_on_request: 'пандус по запросу',
+};
+
+/** Те же факты словами, как их видит человек. */
 export function measureText(m: LiveMeasure): string {
   const parts: string[] = [];
   if (m.steps != null) parts.push(`ступеней ${m.steps}`);
   if (m.stepHeightCm != null) parts.push(`ступень ${m.stepHeightCm} см`);
   if (m.doorWidthCm != null) parts.push(`дверь ${m.doorWidthCm} см`);
+  if (m.ramp) parts.push(RAMP_WORDS[m.ramp]);
+  if (m.elevator === 'yes') parts.push('лифт');
+  if (m.toilet === 'yes') parts.push('туалет');
   return parts.join(' · ');
 }
 
@@ -53,14 +80,28 @@ const MEASURE_TOOL = {
   functionDeclarations: [
     {
       name: 'save_measure',
-      description: 'Записать предварительный замер входа, когда цифры названы и координатор согласен.',
+      description: 'Записать факты входа и здания в карточку объекта, когда они названы и координатор согласен.',
       parameters: {
         type: 'OBJECT',
         properties: {
           steps: { type: 'INTEGER', description: 'Сколько ступеней ведёт к двери; 0, если ступеней нет.' },
           step_height_cm: { type: 'INTEGER', description: 'Высота самой высокой ступени, сантиметры.' },
           door_width_cm: { type: 'INTEGER', description: 'Ширина дверного проёма, сантиметры.' },
-          note: { type: 'STRING', description: 'Короткое замечание о входе.' },
+          ramp: {
+            type: 'STRING',
+            description: 'Пандус: none (нет), permanent (стационарный), portable_available (приставной в наличии), portable_on_request (приставной по запросу), lift (подъёмник).',
+          },
+          elevator: { type: 'STRING', description: 'Лифт: yes или no.' },
+          accessible_parking: { type: 'STRING', description: 'Доступная парковка рядом: yes или no.' },
+          inside_steps: { type: 'STRING', description: 'Ступени или пороги внутри: yes или no.' },
+          inside_doors_wide: { type: 'STRING', description: 'Широкие проходы внутри от 80 см: yes или no.' },
+          toilet: { type: 'STRING', description: 'Туалет для посетителей: yes или no.' },
+          toilet_accessible: { type: 'STRING', description: 'Доступность туалета: yes, partial или no.' },
+          toilet_grab_bars: { type: 'STRING', description: 'Поручни в туалете: yes или no.' },
+          toilet_door_wide: { type: 'STRING', description: 'Широкая дверь туалета от 80 см: yes или no.' },
+          hand_wash: { type: 'STRING', description: 'Удобная раковина: yes или no.' },
+          toilet_note: { type: 'STRING', description: 'Короткое замечание о туалете.' },
+          note: { type: 'STRING', description: 'Короткое замечание о входе или поручнях.' },
         },
       },
     },
@@ -95,16 +136,67 @@ function wholeIn(value: unknown, min: number, max: number): number | null {
   return rounded >= min && rounded <= max ? rounded : null;
 }
 
+function oneOf<T extends string>(value: unknown, allowed: readonly T[]): T | null {
+  return typeof value === 'string' && (allowed as readonly string[]).includes(value) ? (value as T) : null;
+}
+
+const RAMPS: readonly LiveRamp[] = ['none', 'permanent', 'portable_available', 'portable_on_request', 'lift'];
+const YES_NO: readonly LiveYesNo[] = ['yes', 'no'];
+const TOILET_ACC: readonly LiveToiletAcc[] = ['yes', 'partial', 'no'];
+
 /** Аргументы функции от модели → замер; всё вне пределов базы отбрасывается. */
 export function measureFromArgs(args: unknown): LiveMeasure {
   const a = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>;
   const note = typeof a.note === 'string' ? a.note.trim().slice(0, 300) : '';
+  const toiletNote = typeof a.toilet_note === 'string' ? a.toilet_note.trim().slice(0, 300) : '';
   return {
     steps: wholeIn(a.steps, 0, 60),
     stepHeightCm: wholeIn(a.step_height_cm, 0, 100),
     doorWidthCm: wholeIn(a.door_width_cm, 30, 500),
+    ramp: oneOf(a.ramp, RAMPS),
+    elevator: oneOf(a.elevator, YES_NO),
+    accessibleParking: oneOf(a.accessible_parking, YES_NO),
+    insideSteps: oneOf(a.inside_steps, YES_NO),
+    insideDoorsWide: oneOf(a.inside_doors_wide, YES_NO),
+    toilet: oneOf(a.toilet, YES_NO),
+    toiletAccessible: oneOf(a.toilet_accessible, TOILET_ACC),
+    toiletGrabBars: oneOf(a.toilet_grab_bars, YES_NO),
+    toiletDoorWide: oneOf(a.toilet_door_wide, YES_NO),
+    handWash: oneOf(a.hand_wash, YES_NO),
+    toiletNote: toiletNote || null,
     note: note || null,
   };
+}
+
+/** Снять текущий кадр из живого видеопотока как JPEG File для фотогалереи места. */
+export function captureVideoFrame(video: HTMLVideoElement, maxSide = 1280): Promise<File | null> {
+  return new Promise((resolve) => {
+    if (!video.videoWidth || !video.videoHeight) {
+      resolve(null);
+      return;
+    }
+    const scale = Math.min(1, maxSide / Math.max(video.videoWidth, video.videoHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      resolve(null);
+      return;
+    }
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          resolve(null);
+          return;
+        }
+        resolve(new File([blob], `live-${Date.now()}.jpg`, { type: 'image/jpeg' }));
+      },
+      'image/jpeg',
+      0.85,
+    );
+  });
 }
 
 /** Звук микрофона с частотой устройства → 16 кГц (усреднение соседних отсчётов). */

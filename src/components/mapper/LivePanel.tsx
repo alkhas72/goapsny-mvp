@@ -1,7 +1,8 @@
-import { Square } from 'lucide-react';
+import { Camera, Square } from 'lucide-react';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { assistantErrorText, fetchLiveToken } from '../../services/assistantApi';
 import {
+  captureVideoFrame,
   measureText,
   primeLiveAudio,
   startLive,
@@ -17,6 +18,7 @@ import {
  */
 interface LivePanelProps {
   onMeasure: (measure: LiveMeasure) => void;
+  onFrame?: (file: File) => void;
   // Швы для тестов.
   liveToken?: typeof fetchLiveToken;
   liveStart?: typeof startLive;
@@ -33,13 +35,15 @@ const STATE_TEXT: Record<Exclude<LiveState, 'ended'>, string> = {
 };
 
 export const LivePanel = forwardRef<LivePanelHandle, LivePanelProps>(function LivePanel(
-  { onMeasure, liveToken = fetchLiveToken, liveStart = startLive },
+  { onMeasure, onFrame, liveToken = fetchLiveToken, liveStart = startLive },
   ref,
 ) {
   const [state, setState] = useState<LiveState | null>(null);
   const [lines, setLines] = useState<{ who: 'you' | 'assistant'; text: string }[]>([]);
   const [noted, setNoted] = useState<string | null>(null);
+  const [shots, setShots] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const shotsRef = useRef(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const sessionRef = useRef<LiveSession | null>(null);
   const logRef = useRef<HTMLDivElement | null>(null);
@@ -78,6 +82,8 @@ export const LivePanel = forwardRef<LivePanelHandle, LivePanelProps>(function Li
     setError(null);
     setLines([]);
     setNoted(null);
+    setShots(0);
+    shotsRef.current = 0;
     setState('connecting');
     try {
       const { token, model } = await liveToken();
@@ -98,6 +104,14 @@ export const LivePanel = forwardRef<LivePanelHandle, LivePanelProps>(function Li
             onMeasure(measure);
             const words = measureText(measure);
             if (words) setNoted(words);
+            if (onFrame && shotsRef.current === 0 && videoRef.current) {
+              void captureVideoFrame(videoRef.current).then((file) => {
+                if (!file) return;
+                shotsRef.current += 1;
+                setShots(shotsRef.current);
+                onFrame(file);
+              });
+            }
           },
           onError: setError,
         },
@@ -146,9 +160,28 @@ export const LivePanel = forwardRef<LivePanelHandle, LivePanelProps>(function Li
               {noted}
             </p>
           )}
-          <button type="button" className="nf-btn is-ghost" onClick={end}>
-            <Square size={16} aria-hidden="true" /> {on ? 'Закончить' : 'Закрыть'}
-          </button>
+          <div style={{ display: 'flex', gap: 8, width: '100%' }}>
+            {on && onFrame && (
+              <button
+                type="button"
+                className="nf-btn is-ghost"
+                onClick={() => {
+                  if (!videoRef.current) return;
+                  void captureVideoFrame(videoRef.current).then((file) => {
+                    if (!file) return;
+                    shotsRef.current += 1;
+                    setShots(shotsRef.current);
+                    onFrame(file);
+                  });
+                }}
+              >
+                <Camera size={16} aria-hidden="true" /> {shots > 0 ? `Кадр (${shots})` : 'Кадр'}
+              </button>
+            )}
+            <button type="button" className="nf-btn is-ghost" onClick={end}>
+              <Square size={16} aria-hidden="true" /> {on ? 'Закончить' : 'Закрыть'}
+            </button>
+          </div>
         </div>
       )}
     </div>
