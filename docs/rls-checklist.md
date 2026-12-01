@@ -35,12 +35,25 @@ flags them as `rls_disabled_in_public`.
 - Enable RLS on any extension table exposed via PostgREST, or install the extension in a
   non-`public` schema when it supports relocation.
 
-**Known accepted risk — `spatial_ref_sys` (PostGIS):** `create extension postgis`
+**`spatial_ref_sys` (PostGIS) — guarded by a trigger, linter error stays:** `create extension postgis`
 (migration 0001) creates `public.spatial_ref_sys`, owned by the managed-Supabase system
-role. We cannot enable RLS on it — even the `postgres` role gets `ERROR 42501: must be
-owner of table spatial_ref_sys`. It holds only the public coordinate-system reference
-(no AIS/user data) and anon cannot write to it. Per Supabase's own guidance the linter
-error is left in place intentionally, not silenced by a workaround.
+role `supabase_admin`. We cannot enable RLS on it — even the `postgres` role gets
+`ERROR 42501: must be owner of table spatial_ref_sys` — and we cannot revoke the grants,
+because `supabase_admin` issued them. It holds only the public coordinate-system reference
+(no AIS/user data).
+
+Checked on prod 2026-12-01: `anon` and `authenticated` hold full table privileges, and a
+`DELETE`/`PATCH` through PostgREST with the publishable key was accepted (probe matched
+zero rows). The earlier note here, "anon cannot write to it", was wrong. Damaged rows would
+break geography writes for `places.location`.
+
+Migration `20261201190000_guard_spatial_ref_sys.sql` adds statement-level triggers that
+reject insert, update, delete and truncate for `anon` and `authenticated`; reads are
+untouched, `postgres`, `service_role` and `supabase_admin` write as before. `postgres` holds
+the TRIGGER privilege but cannot drop a trigger on a table it does not own, so the rollback
+(`supabase/rollback/2026-12-01_guard_spatial_ref_sys_down.sql`) turns the guard function
+into a no-op. The `rls_disabled_in_public` linter error remains until Supabase support
+changes the table on their side.
 
 Verified on prod 2026-07-08: all seven authored tables are correctly protected against the
 anon key, and the `add_karma` RPC is not anon-executable (`42501 permission denied`).
