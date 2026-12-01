@@ -76,6 +76,7 @@ const NO_AMENITIES = {
   insideSteps: 'unknown',
   insideDoorsWide: 'unknown',
   toiletGrabBars: 'unknown',
+  toiletDoorWide: 'unknown',
   elevator: 'unknown',
   addressSource: null,
 };

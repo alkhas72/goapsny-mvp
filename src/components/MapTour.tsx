@@ -92,7 +92,9 @@ export function MapTour({
   // Обработчики в ссылках: шаг срабатывает один раз на смену номера,
   // а не на каждую перерисовку карты.
   const handlers = useRef({ onShow, onHide, onDone });
-  handlers.current = { onShow, onHide, onDone };
+  useLayoutEffect(() => {
+    handlers.current = { onShow, onHide, onDone };
+  });
 
   const finish = useCallback(() => {
     handlers.current.onHide?.();
@@ -107,9 +109,12 @@ export function MapTour({
     }
     const target = visible(items[index].selector);
     if (!target) {
+      // Кружка нет на экране: шаг пропускается.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setIndex((i) => i + 1);
       return;
     }
+    // Рамка подсветки меряется по самому кружку на экране.
     const r = target.getBoundingClientRect();
     setRect({ top: r.top, left: r.left, width: r.width, height: r.height });
     const show = items[index].show;

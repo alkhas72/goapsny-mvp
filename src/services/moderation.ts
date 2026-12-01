@@ -44,6 +44,7 @@ export interface MapperFacts {
   insideSteps: YesNoUnknown;
   insideDoorsWide: YesNoUnknown;
   toiletGrabBars: YesNoUnknown;
+  toiletDoorWide: YesNoUnknown;
   elevator: YesNoUnknown;
   /** Откуда адрес: 'map' — подсказан по точке на карте и не правлен человеком. */
   addressSource: 'map' | 'person' | null;
@@ -93,6 +94,7 @@ export function mapperFactsFromDetails(details: unknown): MapperFacts {
     insideSteps: yesNoUnknown(mapper?.inside_steps),
     insideDoorsWide: yesNoUnknown(mapper?.inside_doors_wide),
     toiletGrabBars: yesNoUnknown(mapper?.toilet_grab_bars),
+    toiletDoorWide: yesNoUnknown(mapper?.toilet_door_wide),
     elevator: yesNoUnknown(mapper?.elevator),
     addressSource: mapper?.address_source === 'map' || mapper?.address_source === 'person' ? mapper.address_source : null,
   };

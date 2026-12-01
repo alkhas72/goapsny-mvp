@@ -43,6 +43,7 @@ function card(id: string, name: string): ModerationCard {
       insideSteps: 'unknown',
       insideDoorsWide: 'unknown',
       toiletGrabBars: 'unknown',
+      toiletDoorWide: 'unknown',
       elevator: 'unknown',
       addressSource: null,
     },

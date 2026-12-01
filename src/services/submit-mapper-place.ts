@@ -101,6 +101,8 @@ export interface SubmitMapperPlaceInput {
   insideDoorsWide?: YesNoUnknown;
   /** Поручни в туалете. */
   toiletGrabBars?: YesNoUnknown;
+  /** Дверь в туалет шириной от 80 см: при узкой туалет недоступен. */
+  toiletDoorWide?: YesNoUnknown;
 }
 
 /** Ответы, которые понимает только функция после миграции 1.12, ключами details.mapper. */
@@ -112,7 +114,10 @@ export function moreAnswers(input: SubmitMapperPlaceInput): Record<string, 'yes'
   put('navigation', input.navigation);
   put('inside_steps', input.insideSteps);
   put('inside_doors_wide', input.insideDoorsWide);
-  if (input.toilet === 'yes') put('toilet_grab_bars', input.toiletGrabBars);
+  if (input.toilet === 'yes') {
+    put('toilet_door_wide', input.toiletDoorWide);
+    put('toilet_grab_bars', input.toiletGrabBars);
+  }
   return Object.keys(more).length > 0 ? more : null;
 }
 

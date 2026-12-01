@@ -99,12 +99,6 @@ export function PublicMap() {
   const [menuOpen, setMenuOpen] = useState(false);
   // Путеводитель при первом входе: ждёт, пока карта поставит свои кнопки.
   const [tourOpen, setTourOpen] = useState(false);
-  const [tourReady, setTourReady] = useState(false);
-  useEffect(() => {
-    if (!tourReady || hasSeenTour()) return;
-    const id = window.setTimeout(() => setTourOpen(true), 1500);
-    return () => window.clearTimeout(id);
-  }, [tourReady]);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [filters, setFilters] = useState<PlaceFilters>({
     categories: [],
@@ -452,7 +446,9 @@ export function PublicMap() {
   // Знакомство: кружок на шаге открывается по-настоящему и показывает своё.
   // Знакомство начинается, когда карта и места уже на экране.
   useEffect(() => {
-    if (loadState === 'ready') setTourReady(true);
+    if (loadState !== 'ready' || hasSeenTour()) return;
+    const id = window.setTimeout(() => setTourOpen(true), 1500);
+    return () => window.clearTimeout(id);
   }, [loadState]);
 
   const tourShow = useCallback(

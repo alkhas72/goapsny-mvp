@@ -126,6 +126,8 @@ export interface Amenities {
   insideDoorsWide: YesNoUnknown;
   /** Grab bars in the toilet. */
   toiletGrabBars: YesNoUnknown;
+  /** Toilet door at least 80 cm wide; a narrow one makes the toilet inaccessible. */
+  toiletDoorWide: YesNoUnknown;
 }
 
 export const EMPTY_AMENITIES: Amenities = {
@@ -139,6 +141,7 @@ export const EMPTY_AMENITIES: Amenities = {
   insideSteps: 'unknown',
   insideDoorsWide: 'unknown',
   toiletGrabBars: 'unknown',
+  toiletDoorWide: 'unknown',
 };
 
 export const MAX_TOILET_PHOTOS = 2;
@@ -154,7 +157,8 @@ export function amenitiesTouched(a: Amenities, photos: number): boolean {
     a.navigation !== 'unknown' ||
     a.insideSteps !== 'unknown' ||
     a.insideDoorsWide !== 'unknown' ||
-    a.toiletGrabBars !== 'unknown'
+    a.toiletGrabBars !== 'unknown' ||
+    a.toiletDoorWide !== 'unknown'
   );
 }
 

@@ -2,12 +2,13 @@
 --
 -- Зачем (Алхас, 30.11 и 1.12.2026): разделы экрана «Новый объект» —
 -- «3 вход (… навигация) / 5 в здании (ступени + дверные проёмы / лифт /
--- туалет)», и у туалета важно, есть ли поручни. Парковка перенесена во «Вход»
+-- туалет)», и у туалета важно, есть ли поручни и широка ли дверь: при узкой
+-- двери туалет недоступен, какие бы ни были поручни. Парковка перенесена во «Вход»
 -- только на экране, в базе она остаётся прежним параметром.
 --
 -- Что меняется: submit_mapper_place получает параметр p_more jsonb (по
 -- умолчанию null) с ответами «да / нет»: navigation, inside_steps,
--- inside_doors_wide, toilet_grab_bars. Ответы ложатся в details.mapper рядом
+-- inside_doors_wide, toilet_grab_bars, toilet_door_wide. Ответы ложатся в details.mapper рядом
 -- с hand_wash и elevator. Колонки таблиц, политики и Storage не меняются.
 -- Прежние вызовы (12, 23 и 27 параметров) работают: у нового параметра
 -- значение по умолчанию.
@@ -60,7 +61,7 @@ create function public.submit_mapper_place(
   -- Дополнительные фото: число загруженных (0–4) сервер сам переводит в пути.
   p_extra_photos integer default 0,
   -- Ответы «да / нет» сверх прежних (1.12): ключи navigation, inside_steps,
-  -- inside_doors_wide, toilet_grab_bars. Пропущенный ответ не передаётся.
+  -- inside_doors_wide, toilet_grab_bars, toilet_door_wide. Пропущенный ответ не передаётся.
   p_more jsonb default null
 ) returns public.places
 language plpgsql
@@ -237,7 +238,7 @@ begin
       using errcode = '22P02';
   end if;
   for v_key in select pg_catalog.jsonb_object_keys(v_more) loop
-    if v_key not in ('navigation', 'inside_steps', 'inside_doors_wide', 'toilet_grab_bars') then
+    if v_key not in ('navigation', 'inside_steps', 'inside_doors_wide', 'toilet_grab_bars', 'toilet_door_wide') then
       raise exception 'submit_mapper_place: invalid card: unknown answer %', v_key
         using errcode = '22P02';
     end if;
@@ -247,8 +248,8 @@ begin
         using errcode = '22P02';
     end if;
   end loop;
-  if v_more ? 'toilet_grab_bars' and p_toilet <> 'yes' then
-    raise exception 'submit_mapper_place: invalid card: grab bars need toilet = yes'
+  if (v_more ? 'toilet_grab_bars' or v_more ? 'toilet_door_wide') and p_toilet <> 'yes' then
+    raise exception 'submit_mapper_place: invalid card: toilet answers need toilet = yes'
       using errcode = '22P02';
   end if;
 
@@ -421,6 +422,6 @@ comment on function public.submit_mapper_place(
   text, text, text, integer,
   jsonb
 ) is
-  'Путь картографа: атомарная подача полной карточки на проверку. Кроме оценки, ступеней и пандуса принимает высоту ступени и ширину двери в сантиметрах (замер предварительный, источник photo или person), ответы о туалете с числом загруженных фото (0–2), отметки (можно помыть руки, парковка для людей с инвалидностью, лифт между этажами), замечание о входе, адрес с источником (map или person), число дополнительных фото (0–4) и ответы p_more (navigation, inside_steps, inside_doors_wide, toilet_grab_bars: yes или no). Сервер сам ставит moderation_status=pending, source, created_by, inspected_at и собирает details. SECURITY DEFINER, search_path=''''. Execute только authenticated.';
+  'Путь картографа: атомарная подача полной карточки на проверку. Кроме оценки, ступеней и пандуса принимает высоту ступени и ширину двери в сантиметрах (замер предварительный, источник photo или person), ответы о туалете с числом загруженных фото (0–2), отметки (можно помыть руки, парковка для людей с инвалидностью, лифт между этажами), замечание о входе, адрес с источником (map или person), число дополнительных фото (0–4) и ответы p_more (navigation, inside_steps, inside_doors_wide, toilet_grab_bars, toilet_door_wide: yes или no). Сервер сам ставит moderation_status=pending, source, created_by, inspected_at и собирает details. SECURITY DEFINER, search_path=''''. Execute только authenticated.';
 
 notify pgrst, 'reload schema';

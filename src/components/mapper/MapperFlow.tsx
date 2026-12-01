@@ -467,6 +467,7 @@ export function MapperFlow({
     if (amenities.insideSteps !== 'unknown') shown.inside_steps = amenities.insideSteps;
     if (amenities.insideDoorsWide !== 'unknown') shown.inside_doors_wide = amenities.insideDoorsWide;
     if (amenities.toiletGrabBars !== 'unknown') shown.toilet_grab_bars = amenities.toiletGrabBars;
+    if (amenities.toiletDoorWide !== 'unknown') shown.toilet_door_wide = amenities.toiletDoorWide;
     return shown;
   }, [facts, chosen, amenities, address]);
 
@@ -694,6 +695,7 @@ export function MapperFlow({
         insideSteps: amenities.insideSteps,
         insideDoorsWide: amenities.insideDoorsWide,
         toiletGrabBars: amenities.toilet === 'yes' ? amenities.toiletGrabBars : 'unknown',
+        toiletDoorWide: amenities.toilet === 'yes' ? amenities.toiletDoorWide : 'unknown',
         entranceNote: entranceNote.trim() || null,
         address: address.trim() || null,
         // Подсказанный картой адрес остаётся предположением и для проверяющего.
@@ -751,11 +753,12 @@ export function MapperFlow({
     photosLost > 0 && (photosLost === 1 ? 'дополнительное фото' : `дополнительные фото (${photosLost})`),
     toiletLost && 'фото туалета',
     noteLost && 'замечание о входе',
-    moreLost && 'навигация, ответы о здании и поручнях',
+    moreLost && 'навигация, ответы о здании, двери и поручнях в туалете',
   ].filter((part): part is string => !!part);
   const comfortCount = [
     amenities.toilet,
     amenities.toiletAccessible,
+    amenities.toiletDoorWide,
     amenities.toiletGrabBars,
     amenities.handWash,
   ].filter((v) => v !== 'unknown').length;
@@ -1133,6 +1136,14 @@ export function MapperFlow({
                       ]}
                       // Ответ о доступности значит, что туалет есть.
                       onChange={(v) => setAmenity(v === 'unknown' ? { toiletAccessible: v } : { toiletAccessible: v, toilet: 'yes' })}
+                    />
+                    <span className="nf-label">Дверь от 80 см</span>
+                    <Pick
+                      label="Дверь в туалет от 80 см"
+                      value={amenities.toiletDoorWide}
+                      none="unknown"
+                      options={YES_NO}
+                      onChange={(v) => setAmenity(v === 'unknown' ? { toiletDoorWide: v } : { toiletDoorWide: v, toilet: 'yes' })}
                     />
                     <span className="nf-label">Поручни</span>
                     <Pick

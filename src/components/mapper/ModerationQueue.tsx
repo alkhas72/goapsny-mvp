@@ -91,8 +91,10 @@ export function ModerationQueue({
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [index, setIndex] = useState(0);
   // Фото карточки на весь экран (вход и фото 2–5).
-  const [viewing, setViewing] = useState<number | null>(null);
-  useEffect(() => setViewing(null), [index]);
+  // Номер открытого фото привязан к карточке: на другой карточке просмотр закрыт.
+  const [viewingAt, setViewingAt] = useState<{ card: number; photo: number } | null>(null);
+  const viewing = viewingAt?.card === index ? viewingAt.photo : null;
+  const setViewing = (photo: number | null) => setViewingAt(photo === null ? null : { card: index, photo });
   const [busy, setBusy] = useState<ModerationDecision | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -288,6 +290,12 @@ export function ModerationQueue({
                       ? 'нет'
                       : `есть${TOILET_ACCESS[card.place.toiletAccessible] ? `, ${TOILET_ACCESS[card.place.toiletAccessible]}` : ''}`}
                   </dd>
+                </div>
+              )}
+              {card.facts.toiletDoorWide !== 'unknown' && (
+                <div>
+                  <dt>Дверь в туалет от 80 см</dt>
+                  <dd>{ANSWER[card.facts.toiletDoorWide]}</dd>
                 </div>
               )}
               {card.facts.toiletGrabBars !== 'unknown' && (

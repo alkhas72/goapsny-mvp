@@ -38,12 +38,13 @@ begin
     p_status       => 'yellow',
     p_toilet       => 'yes',
     p_elevator     => 'yes',
-    p_more         => '{"navigation":"yes","inside_steps":"no","inside_doors_wide":"yes","toilet_grab_bars":"no"}'
+    p_more         => '{"navigation":"yes","inside_steps":"no","inside_doors_wide":"yes","toilet_grab_bars":"no","toilet_door_wide":"no"}'
   );
   assert r.details -> 'mapper' ->> 'navigation' = 'yes', 'навигация';
   assert r.details -> 'mapper' ->> 'inside_steps' = 'no', 'ступени внутри';
   assert r.details -> 'mapper' ->> 'inside_doors_wide' = 'yes', 'двери внутри';
   assert r.details -> 'mapper' ->> 'toilet_grab_bars' = 'no', 'поручни';
+  assert r.details -> 'mapper' ->> 'toilet_door_wide' = 'no', 'дверь в туалет';
   assert r.details -> 'mapper' ->> 'elevator' = 'yes', 'прежняя отметка на месте';
 end $$;
 
@@ -56,7 +57,8 @@ begin
     '{"navigation":"maybe"}'::jsonb,
     '{"navigation":true}'::jsonb,
     '["navigation"]'::jsonb,
-    '{"toilet_grab_bars":"yes"}'::jsonb
+    '{"toilet_grab_bars":"yes"}'::jsonb,
+    '{"toilet_door_wide":"yes"}'::jsonb
   ] loop
     begin
       perform public.submit_mapper_place(

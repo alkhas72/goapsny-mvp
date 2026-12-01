@@ -47,9 +47,11 @@ export function PlaceSheet({
   const sheetRef = useRef<HTMLElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   // Фото на весь экран: 0 — вход, дальше фото 2–5.
-  const [viewing, setViewing] = useState<number | null>(null);
+  // Номер привязан к месту: у другого места просмотр закрыт.
   const placeId = place?.id;
-  useEffect(() => setViewing(null), [placeId]);
+  const [viewingAt, setViewingAt] = useState<{ place: string | undefined; photo: number } | null>(null);
+  const viewing = viewingAt && viewingAt.place === placeId ? viewingAt.photo : null;
+  const setViewing = (photo: number | null) => setViewingAt(photo === null ? null : { place: placeId, photo });
 
   const handleClose = useCallback(() => {
     onClose();
