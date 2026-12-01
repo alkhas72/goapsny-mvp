@@ -3641,3 +3641,57 @@ body > .nf-viewer {
   position: fixed;
   z-index: 2000;
 }
+
+/* Светофор слева (Алхас, 1.12): три цвета доступности и пурпурная точка пандуса. */
+.map-legend {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px;
+  border-radius: 27px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+}
+
+.map-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 22px;
+  background: transparent;
+  color: #16273a;
+  font: inherit;
+  font-size: 15px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.map-legend-row.is-on {
+  background: #16273a;
+  color: #ffffff;
+}
+
+.map-legend-dot {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.08);
+}
+
+.map-legend-row.is-on .map-legend-dot {
+  box-shadow: 0 0 0 2px #ffffff;
+}
+
+.map-legend.is-open .map-legend-row {
+  padding-right: 16px;
+}

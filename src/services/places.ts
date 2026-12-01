@@ -96,6 +96,8 @@ export interface PlaceFilters {
   types?: string[];
   /** Только места, где есть доступный туалет. */
   accessibleToilet?: boolean;
+  /** Только места с приставным пандусом (пурпурная точка легенды). */
+  portableRamp?: boolean;
   status: StatusFilter;
   query: string;
 }
@@ -107,6 +109,7 @@ export function hasActiveFilters(filters: PlaceFilters): boolean {
     filters.categories.length > 0 ||
     (filters.types?.length ?? 0) > 0 ||
     filters.accessibleToilet === true ||
+    filters.portableRamp === true ||
     filters.status !== 'all'
   );
 }
@@ -227,6 +230,12 @@ export function applyPlaceFilters(places: PublicPlace[], filters: PlaceFilters):
     if (filters.categories.length > 0 && !filters.categories.includes(place.category)) return false;
     if (types.length > 0 && !(place.placeType && types.includes(place.placeType))) return false;
     if (filters.accessibleToilet && place.toiletAccessible !== 'yes') return false;
+    if (
+      filters.portableRamp &&
+      place.rampType !== 'portable_available' &&
+      place.rampType !== 'portable_on_request'
+    )
+      return false;
     if (!query) return true;
     const haystack = [
       place.name,

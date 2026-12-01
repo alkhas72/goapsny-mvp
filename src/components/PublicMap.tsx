@@ -1,4 +1,5 @@
 import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MapLegend } from './map/MapLegend';
 import { MapLibreMap } from './map/MapLibreMap';
 import { MapHeader } from './MapHeader';
 import { MapFooter } from './MapFooter';
@@ -582,6 +583,7 @@ export function PublicMap() {
             getCenterRef.current = fn;
           }}
         />
+        <MapLegend filters={filters} onChange={setFilters} />
         {/* В живой оболочке объект добавляет центральная кнопка, а число ждущих видно у входа в кабинет. */}
         {!livingSkin && mapperEnabled && !mapperOpen && !dayOpen && !queueOpen && (
           <div className="mapper-fab-row">

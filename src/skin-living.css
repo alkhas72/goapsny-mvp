@@ -181,6 +181,11 @@
   50% { transform: scale(1.45); background: var(--lime); }
 }
 
+@keyframes lvRampPulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(122, 90, 248, 0.55); }
+  50% { transform: scale(1.25); box-shadow: 0 0 0 5px rgba(122, 90, 248, 0); }
+}
+
 @keyframes lvHalo {
   0% { transform: scale(0.9); opacity: 0.55; }
   100% { transform: scale(1.5); opacity: 0; }
@@ -277,8 +282,9 @@
   aspect-ratio: 1;
   translate: -50% -50%;
   border-radius: 50%;
-  background: var(--orchid);
-  animation: lvSpark 2.6s ease-in-out infinite;
+  /* Пурпур приставного пандуса, тот же, что в легенде (Алхас, 1.12). */
+  background: #7a5af8;
+  animation: lvRampPulse 2.4s ease-in-out infinite;
 }
 
 [data-skin='living'] .icon-btn {
