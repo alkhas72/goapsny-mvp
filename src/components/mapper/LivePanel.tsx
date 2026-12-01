@@ -131,56 +131,56 @@ export const LivePanel = forwardRef<LivePanelHandle, LivePanelProps>(function Li
 
   useImperativeHandle(ref, () => ({ begin: () => void begin() }));
 
-  // Видео стоит в разметке всегда: разговор начинается по нажатию и сразу получает его.
+  const lastLine = lines.length > 0 ? lines[lines.length - 1] : null;
+
+  // Видео стоит в разметке всегда: при запуске занимает верхнюю половину экрана,
+  // а под ним остаётся живая прокручиваемая карточка объекта.
   return (
-    <div className={`nf-live${shown ? ' is-on' : ''}`} role="dialog" aria-label="Камера и голос" aria-hidden={!shown}>
+    <div className={`nf-live${shown ? ' is-on' : ''}`} role="region" aria-label="Камера и голос" aria-hidden={!shown}>
       <video ref={videoRef} className="nf-live-video" muted playsInline aria-label="Камера" />
       {shown && (
-        <div className="nf-live-panel">
-          {on && (
-            <p className="nf-live-state" role="status">
-              {STATE_TEXT[state === 'listening' ? 'listening' : 'connecting']}
-            </p>
-          )}
-          {error && (
-            <p className="nf-live-error" role="alert">
-              {error}
-            </p>
-          )}
-          <div className="nf-live-lines" ref={logRef}>
-            {lines.map((line, index) => (
-              <p key={index} className={line.who === 'you' ? 'is-you' : ''}>
-                {line.text}
+        <div className="nf-live-overlay">
+          <div className="nf-live-top">
+            {on && (
+              <p className="nf-live-state" role="status">
+                {STATE_TEXT[state === 'listening' ? 'listening' : 'connecting']}
               </p>
-            ))}
-          </div>
-          {noted && (
-            <p className="nf-live-noted">
-              <b>Записал в карточку, предварительно</b>
-              {noted}
-            </p>
-          )}
-          <div style={{ display: 'flex', gap: 8, width: '100%' }}>
-            {on && onFrame && (
-              <button
-                type="button"
-                className="nf-btn is-ghost"
-                onClick={() => {
-                  if (!videoRef.current) return;
-                  void captureVideoFrame(videoRef.current).then((file) => {
-                    if (!file) return;
-                    shotsRef.current += 1;
-                    setShots(shotsRef.current);
-                    onFrame(file);
-                  });
-                }}
-              >
-                <Camera size={16} aria-hidden="true" /> {shots > 0 ? `Кадр (${shots})` : 'Кадр'}
-              </button>
             )}
-            <button type="button" className="nf-btn is-ghost" onClick={end}>
-              <Square size={16} aria-hidden="true" /> {on ? 'Закончить' : 'Закрыть'}
-            </button>
+            {noted && <p className="nf-live-noted">{noted}</p>}
+          </div>
+          <div className="nf-live-panel">
+            {error && (
+              <p className="nf-live-error" role="alert">
+                {error}
+              </p>
+            )}
+            {lastLine && (
+              <p ref={logRef} className={`nf-live-caption${lastLine.who === 'you' ? ' is-you' : ''}`}>
+                {lastLine.text}
+              </p>
+            )}
+            <div className="nf-live-actions">
+              {on && onFrame && (
+                <button
+                  type="button"
+                  className="nf-live-btn"
+                  onClick={() => {
+                    if (!videoRef.current) return;
+                    void captureVideoFrame(videoRef.current).then((file) => {
+                      if (!file) return;
+                      shotsRef.current += 1;
+                      setShots(shotsRef.current);
+                      onFrame(file);
+                    });
+                  }}
+                >
+                  <Camera size={16} aria-hidden="true" /> {shots > 0 ? `Кадр (${shots})` : 'Кадр'}
+                </button>
+              )}
+              <button type="button" className="nf-live-btn is-stop" onClick={end}>
+                <Square size={15} aria-hidden="true" /> {on ? 'Закончить' : 'Закрыть'}
+              </button>
+            </div>
           </div>
         </div>
       )}

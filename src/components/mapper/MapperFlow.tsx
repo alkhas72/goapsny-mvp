@@ -439,6 +439,8 @@ export function MapperFlow({
   /** Цифры, которые помощник записал в разговоре с камерой. */
   const applyLive = (measure: LiveMeasure) => {
     const entrance: Partial<EntranceFacts> = {};
+    if (measure.name) entrance.name = measure.name;
+    if (measure.category) entrance.category = measure.category;
     if (measure.steps != null) entrance.steps = measure.steps;
     if (measure.stepHeightCm != null) entrance.stepHeightCm = measure.stepHeightCm;
     if (measure.doorWidthCm != null) entrance.doorWidthCm = measure.doorWidthCm;
@@ -813,6 +815,8 @@ export function MapperFlow({
           <X size={22} />
         </button>
       </header>
+
+      {canLive && <LivePanel ref={liveRef} onMeasure={applyLive} onFrame={addLiveFrame} liveToken={liveToken} liveStart={liveStart} />}
 
       <PhotoInput ref={cameraRef} take={(files) => addPhotos(files, 'camera')} capture="environment" />
       <PhotoInput ref={galleryRef} take={(files) => addPhotos(files, 'gallery')} multiple />
@@ -1305,7 +1309,6 @@ export function MapperFlow({
           ask={ask}
         />
       )}
-      {canLive && <LivePanel ref={liveRef} onMeasure={applyLive} onFrame={addLiveFrame} liveToken={liveToken} liveStart={liveStart} />}
 
       {!done && viewing != null && photos[viewing] && (
         <PhotoViewer

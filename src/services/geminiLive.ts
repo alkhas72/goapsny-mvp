@@ -27,7 +27,7 @@ export const LIVE_INSTRUCTION = [
   'Ты цифровой помощник координатора карты доступности GoApsny (Абхазия). Говоришь по-русски, коротко и по делу.',
   'Координатор показывает объект камерой и комментирует голосом. Помоги зафиксировать факты входа и здания для человека на коляске:',
   'сколько ступеней, высота самой высокой ступени, ширина дверного проёма, пандус, поручни, лифт, парковка, проходы внутри, туалет.',
-  'Не угадывай название, категорию и тип места — только факты входа и здания.',
+  'Не угадывай название и категорию по видео; записывай name и category в save_measure только если человек сам явно назвал их голосом.',
   'Сантиметры оценивай по знакомым предметам в кадре и называй как примерные. Если видно плохо, мягко попроси показать ближе.',
   'Граница низкой ступени 5 сантиметров, дверь для коляски от 80 сантиметров.',
   'Когда факты названы и координатор согласен, вызови функцию save_measure. Это предварительный замер, человек сможет поправить любое поле.',
@@ -39,6 +39,8 @@ export type LiveToiletAcc = 'yes' | 'partial' | 'no';
 
 /** Что помощник записал в разговоре: факты входа и здания. */
 export interface LiveMeasure {
+  name?: string | null;
+  category?: string | null;
   steps: number | null;
   stepHeightCm: number | null;
   doorWidthCm: number | null;
@@ -67,6 +69,7 @@ const RAMP_WORDS: Record<LiveRamp, string> = {
 /** Те же факты словами, как их видит человек. */
 export function measureText(m: LiveMeasure): string {
   const parts: string[] = [];
+  if (m.name) parts.push(m.name);
   if (m.steps != null) parts.push(`ступеней ${m.steps}`);
   if (m.stepHeightCm != null) parts.push(`ступень ${m.stepHeightCm} см`);
   if (m.doorWidthCm != null) parts.push(`дверь ${m.doorWidthCm} см`);
@@ -84,6 +87,11 @@ const MEASURE_TOOL = {
       parameters: {
         type: 'OBJECT',
         properties: {
+          name: { type: 'STRING', description: 'Название места — ТОЛЬКО если человек сам назвал его голосом.' },
+          category: {
+            type: 'STRING',
+            description: 'Категория — ТОЛЬКО если человек назвал её голосом: health, food, shops, government, bank_post, education, leisure, tourism, accommodation, public_transport, sport.',
+          },
           steps: { type: 'INTEGER', description: 'Сколько ступеней ведёт к двери; 0, если ступеней нет.' },
           step_height_cm: { type: 'INTEGER', description: 'Высота самой высокой ступени, сантиметры.' },
           door_width_cm: { type: 'INTEGER', description: 'Ширина дверного проёма, сантиметры.' },
@@ -143,13 +151,20 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[]): T | nul
 const RAMPS: readonly LiveRamp[] = ['none', 'permanent', 'portable_available', 'portable_on_request', 'lift'];
 const YES_NO: readonly LiveYesNo[] = ['yes', 'no'];
 const TOILET_ACC: readonly LiveToiletAcc[] = ['yes', 'partial', 'no'];
+const CATEGORIES = [
+  'health', 'food', 'shops', 'government', 'bank_post', 'education',
+  'leisure', 'tourism', 'accommodation', 'public_transport', 'sport',
+] as const;
 
 /** Аргументы функции от модели → замер; всё вне пределов базы отбрасывается. */
 export function measureFromArgs(args: unknown): LiveMeasure {
   const a = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>;
+  const name = typeof a.name === 'string' ? a.name.trim().slice(0, 120) : '';
   const note = typeof a.note === 'string' ? a.note.trim().slice(0, 300) : '';
   const toiletNote = typeof a.toilet_note === 'string' ? a.toilet_note.trim().slice(0, 300) : '';
   return {
+    name: name || null,
+    category: oneOf(a.category, CATEGORIES),
     steps: wholeIn(a.steps, 0, 60),
     stepHeightCm: wholeIn(a.step_height_cm, 0, 100),
     doorWidthCm: wholeIn(a.door_width_cm, 30, 500),

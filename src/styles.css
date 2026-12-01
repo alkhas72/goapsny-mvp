@@ -2216,20 +2216,20 @@ button.logo-container {
   cursor: default;
 }
 
-/* Разговор с камерой поверх шага: закрыли, и человек на том же шаге. */
+/* Разговор с камерой: верхняя половина — чистое видео, нижняя — прокручиваемая анкета (Алхас, 1.12). */
 .nf-live {
   display: none;
 }
 
 .nf-live.is-on {
-  position: absolute;
-  inset: 0;
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
+  position: relative;
+  flex: 0 0 44%;
+  min-height: 220px;
+  max-height: 48vh;
+  overflow: hidden;
   background: #0b0f0d;
   color: #FFFFFF;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 .nf-live-video {
@@ -2240,67 +2240,110 @@ button.logo-container {
   object-fit: cover;
 }
 
-.nf-live-panel {
+.nf-live-overlay {
   position: relative;
+  z-index: 1;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.nf-live-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  background: linear-gradient(180deg, rgba(11, 15, 13, 0.52) 0%, rgba(11, 15, 13, 0) 100%);
+}
+
+.nf-live-panel {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 48px 16px calc(16px + env(safe-area-inset-bottom, 0px));
-  background: linear-gradient(180deg, rgba(11, 15, 13, 0) 0%, rgba(11, 15, 13, 0.82) 34%);
+  padding: 18px 12px 10px;
+  background: linear-gradient(180deg, rgba(11, 15, 13, 0) 0%, rgba(11, 15, 13, 0.72) 60%);
+  pointer-events: auto;
 }
 
 .nf-live-state {
   margin: 0;
-  align-self: flex-start;
-  padding: 6px 12px;
-  border-radius: 20px;
-  background: rgba(255, 255, 255, 0.18);
-  font-size: 13px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(11, 15, 13, 0.56);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  font-size: 12px;
   font-weight: 700;
-}
-
-.nf-live-error {
-  margin: 0;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--status-red) 60%, #0b0f0d);
-  font-size: 14px;
-  line-height: 1.35;
-}
-
-.nf-live-lines {
-  max-height: 30vh;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.nf-live-lines p {
-  margin: 0;
-  font-size: 15px;
-  line-height: 1.4;
-}
-
-.nf-live-lines p.is-you {
-  opacity: 0.66;
 }
 
 .nf-live-noted {
   margin: 0;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.16);
-  font-size: 15px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(24, 179, 102, 0.78);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  font-size: 12px;
+  font-weight: 600;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.nf-live-noted b {
-  display: block;
-  margin-bottom: 2px;
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  opacity: 0.8;
+.nf-live-error {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--status-red) 70%, #0b0f0d);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.nf-live-caption {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+
+.nf-live-caption.is-you {
+  opacity: 0.78;
+}
+
+.nf-live-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.nf-live-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.nf-live-btn.is-stop {
+  background: rgba(220, 48, 48, 0.82);
 }
 
 .nf-ai-row {
