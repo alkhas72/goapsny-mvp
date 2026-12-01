@@ -2078,16 +2078,51 @@
   color: var(--stage-ink);
 }
 
-/* Корпус светофора тем же цветом, что кнопки рядом (тинт настроения). */
-[data-skin='living'] .map-legend-light,
-[data-skin='living'] .map-legend-ramp {
-  background: rgba(255, 255, 255, 0.86);
-}
+/* Основа светофора и окошка пандуса полупрозрачная, в тон кнопок рядом
+   (Алхас, 1.12: прозрачная основа — «очень хорошее найденное решение»). */
 [data-skin='living'][data-tint]:not([data-mood='night']) .map-legend-light,
 [data-skin='living'][data-tint]:not([data-mood='night']) .map-legend-ramp {
-  background: var(--tint-c);
+  background: color-mix(in srgb, var(--tint-c) 55%, transparent);
 }
-[data-skin='living'][data-mood='night'] .map-legend-light,
-[data-skin='living'][data-mood='night'] .map-legend-ramp {
-  background: rgba(22, 33, 27, 0.86);
+
+/* Сведения о карте («i»): выше жёлтой кнопки и «Кабинета», на одной оси с
+   кружками слева; раскрытый текст в две строки и не уходит под кнопки. */
+[data-skin='living'] .maplibregl-ctrl-bottom-left,
+[data-skin='living'] .public-map-main:has(.mapper-fab-row) .maplibregl-ctrl-bottom-left {
+  left: 14px;
+  right: 72px;
+  bottom: 124px;
+  z-index: 12;
+}
+
+[data-skin='living'] .maplibregl-ctrl-bottom-left > .maplibregl-ctrl-attrib {
+  margin: 0 0 0 10px;
+}
+
+[data-skin='living'] .maplibregl-ctrl-bottom-left > .maplibregl-ctrl-attrib.maplibregl-compact-show {
+  margin-left: 0;
+  padding: 8px 12px 8px 44px;
+  border-radius: 22px;
+  min-height: 44px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: normal;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 8px 22px rgba(22, 24, 23, 0.14);
+}
+
+[data-skin='living'] .maplibregl-ctrl-bottom-left > .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button {
+  left: 10px;
+  top: 10px;
+}
+
+[data-skin='living'][data-mood='night'] .maplibregl-ctrl-bottom-left > .maplibregl-ctrl-attrib.maplibregl-compact-show {
+  background: rgba(30, 44, 38, 0.96);
+}
+
+[data-skin='living'][data-mood='night'] .maplibregl-ctrl-attrib a {
+  color: #e8f1eb;
 }
