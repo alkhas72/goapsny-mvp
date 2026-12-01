@@ -50,7 +50,7 @@ import {
 import { Companion, type CompanionHandle } from './Companion';
 import { appendDay, type DayEntry } from './dayLog';
 import { cloudEyes, type AssistantEyes } from './eyes';
-import { LivePanel, type LivePanelHandle } from './LivePanel';
+import { LivePanel, type LivePanelHandle, type LiveStepId } from './LivePanel';
 import { PhotoCells, PhotoViewer, type ShotPhoto } from './PhotoGallery';
 import { keptText, sendErrorText } from './sendError';
 
@@ -202,9 +202,9 @@ function PhotoInput({
  * «Туалет и удобства» свёрнуты и раскрываются по желанию.
  */
 /** Заголовок раздела экрана «Новый объект»: номер и имя (слово Алхаса 30.11). */
-function Section({ n, title, headRef }: { n: number; title: string; headRef?: React.Ref<HTMLHeadingElement> }) {
+function Section({ n, title, headRef, flash }: { n: number; title: string; headRef?: React.Ref<HTMLHeadingElement>; flash?: boolean }) {
   return (
-    <h2 ref={headRef} className="nf-sec">
+    <h2 ref={headRef} className={`nf-sec${flash ? ' is-live-flash' : ''}`}>
       <b aria-hidden="true">{n}</b>
       {title}
     </h2>
@@ -290,6 +290,7 @@ export function MapperFlow({
   const entranceHeadRef = useRef<HTMLHeadingElement | null>(null);
   const insideHeadRef = useRef<HTMLHeadingElement | null>(null);
   const comfortHeadRef = useRef<HTMLButtonElement | null>(null);
+  const [liveFlash, setLiveFlash] = useState<LiveStepId | null>(null);
   // Анкета на сейчас: ответ помощника на снимок не затирает уже заполненное.
   const factsRef = useRef<EntranceFacts>(EMPTY_FACTS);
   const amenitiesRef = useRef<Amenities>(EMPTY_AMENITIES);
@@ -488,6 +489,20 @@ export function MapperFlow({
       measure.steps != null || measure.stepHeightCm != null || measure.doorWidthCm != null || Boolean(measure.ramp);
     const hasPlace = Boolean(measure.name || measure.category);
 
+    const filledStep: LiveStepId | null = hasToilet
+      ? 'toilet'
+      : hasInside
+        ? 'inside'
+        : hasEntrance
+          ? 'entrance'
+          : hasPlace
+            ? 'place'
+            : null;
+    if (filledStep) {
+      setLiveFlash(filledStep);
+      setTimeout(() => setLiveFlash((cur) => (cur === filledStep ? null : cur)), 1400);
+    }
+    // Сначала даём глазу увидеть зафиксированный шаг (700 мс), затем плавно едем к следующему.
     const nextTarget = hasToilet
       ? comfortHeadRef.current
       : hasInside
@@ -498,7 +513,7 @@ export function MapperFlow({
             ? entranceHeadRef.current
             : null;
     if (nextTarget) {
-      setTimeout(() => nextTarget.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 180);
+      setTimeout(() => nextTarget.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 700);
     }
   };
 
@@ -842,7 +857,43 @@ export function MapperFlow({
         </button>
       </header>
 
-      {canLive && <LivePanel ref={liveRef} onMeasure={applyLive} onFrame={addLiveFrame} liveToken={liveToken} liveStart={liveStart} />}
+      {canLive && (
+        <LivePanel
+          ref={liveRef}
+          onMeasure={applyLive}
+          onFrame={addLiveFrame}
+          progress={{
+            place: Boolean(facts.name.trim() || facts.category),
+            entrance: facts.steps != null || facts.stepHeightCm != null || facts.doorWidthCm != null || Boolean(facts.ramp),
+            inside:
+              amenities.elevator !== 'unknown' ||
+              amenities.accessibleParking !== 'unknown' ||
+              amenities.insideSteps !== 'unknown' ||
+              amenities.insideDoorsWide !== 'unknown',
+            toilet:
+              amenities.toilet !== 'unknown' ||
+              amenities.toiletAccessible !== 'unknown' ||
+              amenities.toiletGrabBars !== 'unknown' ||
+              amenities.toiletDoorWide !== 'unknown' ||
+              amenities.handWash !== 'unknown' ||
+              Boolean(amenities.toiletNote.trim()),
+          }}
+          onJumpStep={(step) => {
+            if (step === 'toilet') setComfortOpen(true);
+            const target =
+              step === 'place'
+                ? placeHeadRef.current
+                : step === 'entrance'
+                  ? entranceHeadRef.current
+                  : step === 'inside'
+                    ? insideHeadRef.current
+                    : comfortHeadRef.current;
+            setTimeout(() => target?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 50);
+          }}
+          liveToken={liveToken}
+          liveStart={liveStart}
+        />
+      )}
 
       <PhotoInput ref={cameraRef} take={(files) => addPhotos(files, 'camera')} capture="environment" />
       <PhotoInput ref={galleryRef} take={(files) => addPhotos(files, 'gallery')} multiple />
@@ -877,7 +928,7 @@ export function MapperFlow({
             )}
           </div>
 
-          <Section n={2} title="Локация" headRef={placeHeadRef} />
+          <Section n={2} title="Локация" headRef={placeHeadRef} flash={liveFlash === 'place'} />
           <section ref={whatRef} className={`nf-card nf-what${facts.category ? '' : ' is-ask'}`} aria-label="Что это">
             <span className="nf-label">{choosing ? 'Выберите, что это за место' : 'Категория'}</span>
             {choosing ? (
@@ -970,7 +1021,7 @@ export function MapperFlow({
             </div>
             <p className="nf-hint">Поставлено по вашему местоположению. Если пин не у входа, перетащите его.</p>
           </section>
-          <Section n={3} title="Вход" headRef={entranceHeadRef} />
+          <Section n={3} title="Вход" headRef={entranceHeadRef} flash={liveFlash === 'entrance'} />
           <section className="nf-card" aria-label="Доступность">
             <span className="nf-label">
               Доступность {light == null && <em className="nf-tag is-ai">предложено</em>}
@@ -1139,7 +1190,7 @@ export function MapperFlow({
             </div>
           </section>
 
-          <Section n={5} title="В здании" headRef={insideHeadRef} />
+          <Section n={5} title="В здании" headRef={insideHeadRef} flash={liveFlash === 'inside'} />
           <section className="nf-card" aria-label="В здании">
             <span className="nf-label">Ступени внутри</span>
             <Pick

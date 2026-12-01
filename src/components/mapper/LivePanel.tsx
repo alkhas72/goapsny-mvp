@@ -1,4 +1,4 @@
-import { Camera, Square } from 'lucide-react';
+import { Camera, Check, Square } from 'lucide-react';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { assistantErrorText, fetchLiveToken } from '../../services/assistantApi';
 import {
@@ -16,9 +16,20 @@ import {
  * внутри тех же шагов «Новый объект». Цифры, которые помощник записал в
  * разговоре, сразу уходят в поля карточки.
  */
+export type LiveStepId = 'place' | 'entrance' | 'inside' | 'toilet';
+
+export interface LiveProgress {
+  place: boolean;
+  entrance: boolean;
+  inside: boolean;
+  toilet: boolean;
+}
+
 interface LivePanelProps {
   onMeasure: (measure: LiveMeasure) => void;
   onFrame?: (file: File) => void;
+  progress?: LiveProgress;
+  onJumpStep?: (step: LiveStepId) => void;
   // Швы для тестов.
   liveToken?: typeof fetchLiveToken;
   liveStart?: typeof startLive;
@@ -35,7 +46,7 @@ const STATE_TEXT: Record<Exclude<LiveState, 'ended'>, string> = {
 };
 
 export const LivePanel = forwardRef<LivePanelHandle, LivePanelProps>(function LivePanel(
-  { onMeasure, onFrame, liveToken = fetchLiveToken, liveStart = startLive },
+  { onMeasure, onFrame, progress, onJumpStep, liveToken = fetchLiveToken, liveStart = startLive },
   ref,
 ) {
   const [state, setState] = useState<LiveState | null>(null);
@@ -182,6 +193,34 @@ export const LivePanel = forwardRef<LivePanelHandle, LivePanelProps>(function Li
               </button>
             </div>
           </div>
+        </div>
+      )}
+      {shown && progress && (
+        <div className="nf-live-steps" aria-label="Ход заполнения">
+          {(
+            [
+              ['place', 'Место'],
+              ['entrance', 'Вход'],
+              ['inside', 'В здании'],
+              ['toilet', 'Туалет'],
+            ] as const
+          ).map(([id, label]) => {
+            const done = progress[id];
+            const firstPending =
+              !progress.place ? 'place' : !progress.entrance ? 'entrance' : !progress.inside ? 'inside' : !progress.toilet ? 'toilet' : null;
+            const active = !done && firstPending === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                className={`nf-live-step${done ? ' is-done' : ''}${active ? ' is-active' : ''}`}
+                onClick={() => onJumpStep?.(id)}
+              >
+                {done && <Check size={12} aria-hidden="true" />}
+                <span>{label}</span>
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
