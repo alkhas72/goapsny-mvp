@@ -1,8 +1,9 @@
 import type { AccessibilityStatus, RampType, ToiletAccessible, YesNoUnknown } from '../shared/index';
+import { placeTypeByName } from '../shared/index';
 import { getSupabaseClient, isSupabaseConfigured } from './supabase';
 
 export const PLACE_COLUMNS =
-  'id,name,category,lat,lng,status,steps_count,step_height_cm,ramp_type,door_width_cm,entrance_notes,toilet_exists,toilet_accessible,parking,comment,osm_tags,details,moderation_status,source,created_by,created_at,updated_at';
+  'id,name,category,lat,lng,status,steps_count,step_height_cm,ramp_type,door_width_cm,entrance_notes,address,toilet_exists,toilet_accessible,parking,comment,osm_tags,details,moderation_status,source,created_by,created_at,updated_at';
 
 /** Explicit photo metadata fields for anon read (published parents only). */
 export const PHOTO_COLUMNS = 'id,place_id,storage_path,kind,created_at';
@@ -40,6 +41,8 @@ export interface PlaceRow {
   ramp_type: RampType;
   door_width_cm: number | null;
   entrance_notes: string | null;
+  /** Адрес строкой (колонка с 01.10; картограф пишет её с миграции 30.11). */
+  address?: string | null;
   toilet_exists: YesNoUnknown;
   toilet_accessible: ToiletAccessible;
   parking: YesNoUnknown;
@@ -78,14 +81,37 @@ export interface PublicPlace {
   updatedAt: string;
   facadePhotoUrl?: string | null;
   facadePhotoError?: boolean;
+  /** Фото 2–5 (вид extra), по порядку съёмки; читаются только в карточке места. */
+  extraPhotoUrls?: string[];
+  /** Тип OSM (slug из PLACE_TYPES), если картограф его указал. */
+  placeType?: string | null;
 }
 
 export type StatusFilter = AccessibilityStatus | 'all';
 
 export interface PlaceFilters {
+  /** Группы (slug из CATEGORIES). */
   categories: string[];
+  /** Типы внутри выбранной группы (slug из PLACE_TYPES); пусто — вся группа. */
+  types?: string[];
+  /** Только места, где есть доступный туалет. */
+  accessibleToilet?: boolean;
+  /** Только места с приставным пандусом (пурпурная точка легенды). */
+  portableRamp?: boolean;
   status: StatusFilter;
   query: string;
+}
+
+/** Фильтр что-то отбирает: на кнопке с лупой горит точка. */
+export function hasActiveFilters(filters: PlaceFilters): boolean {
+  return (
+    filters.query.trim() !== '' ||
+    filters.categories.length > 0 ||
+    (filters.types?.length ?? 0) > 0 ||
+    filters.accessibleToilet === true ||
+    filters.portableRamp === true ||
+    filters.status !== 'all'
+  );
 }
 
 export function hasSeenWelcome(): boolean {
@@ -119,7 +145,8 @@ export function mapPlaceRow(row: PlaceRow, facadePhotoUrl?: string | null): Publ
     osmTags: row.osm_tags ?? {},
     details: {
       schema_version: details.schema_version ?? 1,
-      address: details.address,
+      // Колонка главнее: прежние карточки держали адрес в details.
+      address: row.address?.trim() || details.address,
       elevator: details.elevator,
       verification: details.verification,
       external_links: details.external_links,
@@ -130,7 +157,15 @@ export function mapPlaceRow(row: PlaceRow, facadePhotoUrl?: string | null): Publ
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     facadePhotoUrl: facadePhotoUrl ?? null,
+    placeType: placeTypeOfRow(row),
   };
+}
+
+/** Тип места: картограф пишет его названием в `details.mapper.subtype`. */
+function placeTypeOfRow(row: PlaceRow): string | null {
+  const mapper = (row.details as { mapper?: { subtype?: unknown } } | null)?.mapper;
+  const name = typeof mapper?.subtype === 'string' ? mapper.subtype : null;
+  return placeTypeByName(name)?.slug ?? null;
 }
 
 export function isPartialPlace(place: PublicPlace): boolean {
@@ -189,9 +224,20 @@ export function upsertPublicPlace(places: PublicPlace[], place: PublicPlace): Pu
 
 export function applyPlaceFilters(places: PublicPlace[], filters: PlaceFilters): PublicPlace[] {
   const query = filters.query.trim().toLowerCase();
+  const types = filters.types ?? [];
   return places.filter((place) => {
     if (filters.status !== 'all' && place.status !== filters.status) return false;
     if (filters.categories.length > 0 && !filters.categories.includes(place.category)) return false;
+    if (types.length > 0 && !(place.placeType && types.includes(place.placeType))) return false;
+    if (filters.accessibleToilet && place.toiletAccessible !== 'yes') return false;
+    // Пурпурная точка бывает только у зелёного и жёлтого места: с приставным
+    // пандусом место уже доступно хотя бы частично (Алхас, 1.12).
+    if (
+      filters.portableRamp &&
+      ((place.rampType !== 'portable_available' && place.rampType !== 'portable_on_request') ||
+        (place.status !== 'green' && place.status !== 'yellow'))
+    )
+      return false;
     if (!query) return true;
     const haystack = [
       place.name,
@@ -290,19 +336,28 @@ export async function fetchPlaceById(placeId: string): Promise<PublicPlace | nul
   if (!data) return null;
 
   const row = data as PlaceRow;
-  const { data: photo } = await supabase
+  const { data: photoRows } = await supabase
     .from('photos')
     .select(PHOTO_COLUMNS)
     .eq('place_id', placeId)
-    .eq('kind', 'facade')
-    .maybeSingle();
+    .in('kind', ['facade', 'extra']);
+  const photos = (photoRows ?? []) as { storage_path: string; kind?: string }[];
 
+  const facade = photos.find((photo) => photo.kind === 'facade');
   let facadePhotoUrl: string | null = null;
-  if (photo?.storage_path) {
-    facadePhotoUrl = await signFacadePhoto(photo.storage_path);
+  if (facade?.storage_path) {
+    facadePhotoUrl = await signFacadePhoto(facade.storage_path);
   }
+  // extra-1.jpg … extra-4.jpg: по имени это и есть порядок съёмки.
+  const extraPaths = photos
+    .filter((photo) => photo.kind === 'extra')
+    .map((photo) => photo.storage_path)
+    .sort();
+  const extraPhotoUrls = (await Promise.all(extraPaths.map((path) => signFacadePhoto(path).catch(() => null)))).filter(
+    (url): url is string => !!url,
+  );
 
-  return mapPlaceRow(row, facadePhotoUrl ?? undefined);
+  return { ...mapPlaceRow(row, facadePhotoUrl ?? undefined), extraPhotoUrls };
 }
 
 export function rampLabel(rampType: RampType): string {
@@ -313,6 +368,8 @@ export function rampLabel(rampType: RampType): string {
       return 'Приставной пандус';
     case 'portable_on_request':
       return 'Пандус по запросу';
+    case 'lift':
+      return 'Подъёмник у входа';
     default:
       return 'Без пандуса';
   }

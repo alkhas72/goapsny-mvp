@@ -97,6 +97,15 @@ body {
   gap: 8px;
 }
 
+button.logo-container {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
 .logo-svg {
   width: 24px;
   height: 24px;
@@ -252,6 +261,12 @@ body {
   background-color: var(--surface-color);
 }
 
+/* maplibre-gl.css loads later and sets .maplibregl-map { position: relative },
+   which collapses the wrapper to zero height. Keep it filling the main area. */
+.map-wrapper.maplibregl-map {
+  position: absolute;
+}
+
 .dark-labels-layer {
   filter: brightness(1.7);
 }
@@ -376,6 +391,65 @@ body {
 }
 
 
+/* Map look: palette → 3D → light, a column on the right like Mapbox. */
+.map-view-controls {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.map-view-group {
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-color);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+  overflow: hidden;
+}
+
+.map-view-btn {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: 700 14px/1 var(--font-family);
+  cursor: pointer;
+}
+
+.map-view-btn + .map-view-btn {
+  border-top: 1px solid var(--border-color);
+}
+
+.map-view-btn.is-active {
+  color: var(--accent);
+  background-color: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.map-view-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.map-view-swatch span {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+}
+
+.map-view-swatch.is-active span {
+  box-shadow: 0 0 0 2px var(--bg-color), 0 0 0 4px var(--accent);
+}
+
 @keyframes pulse {
   0% { transform: scale(1); opacity: 1; }
   50% { transform: scale(1.1); opacity: 0.7; }
@@ -409,14 +483,55 @@ body {
   filter: drop-shadow(0 0 1px #FFFFFF) drop-shadow(0 0 3px #FFFFFF) drop-shadow(0 4px 12px rgba(0, 0, 0, 0.45));
 }
 
+.goapsny-user-marker {
+  pointer-events: none;
+}
+
 .user-marker-pulse {
-  width: 12px;
-  height: 12px;
-  background-color: var(--user-blue);
+  /* «Где я» должна выделяться на любой подложке (слово Алхаса 30.11):
+     крупная точка, толстое белое кольцо, тёмная тень и пульсирующий ореол. */
+  width: 22px;
+  height: 22px;
+  box-sizing: border-box;
+  background-color: #0a6cff;
   border-radius: 50%;
-  border: 2px solid #FFFFFF;
-  box-shadow: 0 0 0 6px rgba(45, 127, 249, 0.35);
+  border: 4px solid #ffffff;
+  box-shadow: 0 0 0 2px rgba(10, 30, 70, 0.35), 0 4px 12px rgba(0, 0, 0, 0.35);
   position: relative;
+}
+
+.user-marker-pulse::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  background: rgba(10, 108, 255, 0.45);
+  opacity: 0;
+  animation: user-marker-ring 5s ease-out infinite;
+  z-index: -1;
+}
+
+/* Раз в 5 секунд от точки расходятся две волны (слово Алхаса 30.11). */
+.user-marker-pulse::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  background: rgba(10, 108, 255, 0.45);
+  opacity: 0;
+  animation: user-marker-ring 5s ease-out 0.45s infinite;
+  z-index: -1;
+}
+
+@keyframes user-marker-ring {
+  0% { transform: scale(1); opacity: 0.9; }
+  24% { transform: scale(3.4); opacity: 0; }
+  100% { transform: scale(3.4); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .user-marker-pulse::after,
+  .user-marker-pulse::before { animation: none; }
 }
 
 /* Detail Bottom Sheet */
@@ -1116,11 +1231,27 @@ body {
   padding: 24px;
 }
 
-.welcome-kicker {
+.welcome-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   text-align: center;
+}
+
+.welcome-title {
+  margin: 0;
+  color: var(--text-color);
+  font-size: 34px;
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.welcome-subtitle {
   margin: 0;
   color: var(--text-secondary);
   font-size: 15px;
+  line-height: 1.35;
 }
 
 .welcome-legend-list {
@@ -1173,7 +1304,7 @@ body {
 
 .public-top-rail {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: 1fr auto auto;
   align-items: center;
   gap: 8px;
   min-height: 56px;
@@ -1201,31 +1332,20 @@ body {
   font-weight: 700;
 }
 
-.public-filter-rail {
+.public-search-btn {
   position: relative;
-  padding: 0 12px 10px;
 }
 
-.public-search-trigger {
-  width: 100%;
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--border-color);
-  background: var(--surface-color);
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
-.public-search-input {
+/* Поиск или фильтр что-то отбирают. */
+.public-search-dot {
   position: absolute;
-  opacity: 0;
-  pointer-events: none;
-  width: 1px;
-  height: 1px;
+  top: 8px;
+  right: 8px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg-color);
 }
 
 .public-map-main {
@@ -1235,15 +1355,20 @@ body {
 }
 
 .public-bottom-rail {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1.3fr 1fr;
-  gap: 6px;
+  display: flex;
+  justify-content: center;
   align-items: center;
   min-height: 52px;
   padding: 8px 10px;
   border-top: 1px solid var(--border-color);
   background: var(--bg-color);
   z-index: 150;
+}
+
+.footer-icon {
+  width: 22px;
+  height: 22px;
+  display: block;
 }
 
 .footer-link,
@@ -1267,6 +1392,54 @@ body {
   color: var(--text-color);
   font-weight: 700;
   border-width: 2px;
+}
+
+.footer-cabinet-btn {
+  position: relative;
+  gap: 8px;
+  min-width: 140px;
+  font-size: 13px;
+}
+
+/* Внешние ссылки проекта в меню. */
+.menu-links-row {
+  display: flex;
+  gap: 8px;
+  padding: 6px 0;
+}
+
+.menu-ext-link {
+  flex: 1;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  color: var(--text-color);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+/* Сколько объектов ждут в кабинете. */
+.footer-badge {
+  position: absolute;
+  top: -6px;
+  right: -4px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--status-red);
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 0 0 2px var(--bg-color);
 }
 
 .overlay-scrim {
@@ -1380,6 +1553,48 @@ body {
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
   margin-top: 10px;
+}
+
+.filter-types {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--surface-color);
+}
+
+.filter-types-title {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.filter-types-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.filter-type-chip {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--bg-color);
+  color: var(--text-color);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.filter-type-chip.active {
+  border-width: 2px;
+  font-weight: 600;
+}
+
+.filter-amenity-row {
+  display: flex;
 }
 
 .filter-status-dot {
@@ -1682,4 +1897,1826 @@ body {
   border-radius: 10px;
   background: color-mix(in srgb, var(--status-yellow) 18%, transparent);
   border: 1px solid var(--status-yellow);
+}
+
+/* ---- «Новый объект» и кабинет — прототип по канону GoApsny (AISP-328) ---- */
+:root {
+  --go-work: #4BA4DD;   /* рабочее действие: прогресс, «Далее» */
+  --go-final: #E2741C;  /* финал: «Сохранить», шапка кабинета */
+}
+
+.mapper-fab-row {
+  position: absolute;
+  left: 12px;
+  right: 76px;
+  bottom: 24px;
+  z-index: 12;
+  display: flex;
+  gap: 8px;
+}
+
+.mapper-fab,
+.mapper-day-btn {
+  height: 48px;
+  border-radius: 24px;
+  border: 1px solid var(--border-color);
+  font: 700 15px/1 var(--font-family);
+  padding: 0 18px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  cursor: pointer;
+}
+
+.mapper-fab {
+  flex: 1;
+  background: var(--go-final);
+  border-color: var(--go-final);
+  color: #FFFFFF;
+}
+
+.mapper-day-btn {
+  background: var(--bg-color);
+  color: var(--text-color);
+}
+
+.nf-screen {
+  position: fixed;
+  inset: 0;
+  /* Above the app header (200), bottom rail (150) and sheets (250–300). */
+  z-index: 350;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-color);
+  color: var(--text-color);
+}
+
+.nf-top {
+  flex: 0 0 auto;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+  background: var(--go-work);
+  color: #FFFFFF;
+  font-weight: 700;
+  font-size: 17px;
+}
+
+.nf-top.is-final {
+  background: var(--go-final);
+}
+
+.nf-top span {
+  flex: 1;
+}
+
+.nf-top button {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.nf-progress {
+  padding: 12px 16px 0;
+}
+
+.nf-bars {
+  display: flex;
+  gap: 6px;
+}
+
+.nf-bars i {
+  flex: 1;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--border-color);
+}
+
+.nf-bars i.on {
+  background: var(--go-work);
+}
+
+.nf-progress p {
+  margin: 10px 0 0;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.nf-progress b {
+  color: var(--text-color);
+}
+
+.nf-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nf-body > * {
+  flex-shrink: 0; /* scroll the form, never squash its rows */
+}
+
+.nf-photo-step {
+  gap: 12px;
+}
+
+.nf-drop {
+  flex: 1;
+  min-height: 260px;
+  border: 2px dashed var(--border-color);
+  border-radius: 18px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: 600 17px/1.3 var(--font-family);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.nf-body > .nf-photo-main {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  object-fit: cover;
+  border-radius: 18px;
+}
+
+.nf-thumbs {
+  display: flex;
+  gap: 8px;
+}
+
+.nf-thumbs img,
+.nf-thumbs button {
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  object-fit: cover;
+}
+
+.nf-thumbs button {
+  border: 2px dashed var(--border-color);
+  background: transparent;
+  color: var(--text-secondary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+/* Фото туалета: превью с крестиком в углу. */
+.nf-thumb {
+  position: relative;
+  width: 56px;
+  height: 56px;
+}
+
+.nf-thumbs .nf-thumb button {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text-color);
+  color: var(--bg-color);
+}
+
+.nf-two {
+  display: flex;
+  gap: 10px;
+}
+
+.nf-two .nf-btn {
+  flex: 1;
+}
+
+.nf-btn {
+  min-height: 52px;
+  border-radius: 13px;
+  border: 0;
+  font: 700 16px/1.2 var(--font-family);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  width: 100%;
+}
+
+.nf-btn.is-work { background: var(--go-work); color: #FFFFFF; }
+.nf-btn.is-final { background: var(--go-final); color: #FFFFFF; }
+.nf-btn.is-ghost { background: var(--surface-color); color: var(--text-color); }
+
+.nf-btn:disabled {
+  background: var(--border-color);
+  color: var(--text-secondary);
+  cursor: default;
+}
+
+.nf-foot {
+  flex: 0 0 auto;
+  padding: 10px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Помощник внутри шагов: полоса над кнопкой «Далее». */
+.nf-companion {
+  flex: 0 0 auto;
+  padding: 8px 16px 0;
+  background: var(--bg-color);
+  border-top: 1px solid var(--border-color);
+}
+
+.nf-screen:not(:has(.nf-foot)) .nf-companion {
+  padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+}
+
+.nf-companion-say {
+  margin: 0 0 8px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-height: 4.2em;
+  overflow-y: auto;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--text-color);
+}
+
+.nf-companion-say svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+.nf-companion-say.is-error {
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--status-red) 12%, transparent);
+}
+
+.nf-companion-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nf-companion-input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border-color);
+  border-radius: 22px;
+  background: var(--surface-color);
+  color: var(--text-color);
+  font: 400 16px/1.2 var(--font-family);
+}
+
+.nf-companion-input::placeholder {
+  color: var(--text-secondary);
+}
+
+.nf-companion-bar button {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface-color);
+  color: var(--text-color);
+  cursor: pointer;
+}
+
+.nf-companion-bar button.is-send,
+.nf-companion-bar button.is-on {
+  background: var(--go-work);
+  color: #FFFFFF;
+}
+
+.nf-companion-bar button.is-live {
+  background: var(--go-final);
+  color: #FFFFFF;
+}
+
+.nf-companion-bar button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Разговор с камерой поверх шага: закрыли, и человек на том же шаге. */
+.nf-live {
+  display: none;
+}
+
+.nf-live.is-on {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background: #0b0f0d;
+  color: #FFFFFF;
+}
+
+.nf-live-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.nf-live-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 48px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(180deg, rgba(11, 15, 13, 0) 0%, rgba(11, 15, 13, 0.82) 34%);
+}
+
+.nf-live-state {
+  margin: 0;
+  align-self: flex-start;
+  padding: 6px 12px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.18);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.nf-live-error {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--status-red) 60%, #0b0f0d);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.nf-live-lines {
+  max-height: 30vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nf-live-lines p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.nf-live-lines p.is-you {
+  opacity: 0.66;
+}
+
+.nf-live-noted {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.16);
+  font-size: 15px;
+}
+
+.nf-live-noted b {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.8;
+}
+
+.nf-ai-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.nf-ai-row img {
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  object-fit: cover;
+}
+
+.nf-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--go-final) 14%, transparent);
+  color: var(--go-final);
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.nf-pill.is-busy svg {
+  animation: nf-spin 1.4s linear infinite;
+}
+
+@keyframes nf-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nf-pill.is-busy svg { animation: none; }
+}
+
+.nf-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.nf-label.is-sub {
+  margin-top: 4px;
+}
+
+/* Состояние замера: «предварительно» рядом с заголовком блока. */
+.nf-tag {
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--status-yellow, #E8A400) 18%, transparent);
+  color: var(--text-color);
+}
+
+.nf-input[aria-invalid='true'] {
+  border-color: var(--status-red, #D92D20);
+}
+
+textarea.nf-input.nf-textarea {
+  min-height: 84px;
+  padding: 10px 12px;
+  line-height: 1.35;
+  resize: vertical;
+}
+
+.ai-mark {
+  color: var(--go-final);
+}
+
+.nf-input {
+  min-height: 46px;
+  width: 100%;
+  border: 1.5px solid var(--border-color);
+  border-radius: 11px;
+  background: var(--bg-color);
+  color: var(--text-color);
+  font: 16px/1.2 var(--font-family);
+  padding: 0 12px;
+}
+
+/* Родной <select> на iPhone рисуется своей высотой и не слушает min-height,
+   поэтому «Пандус» выходил ниже счётчика ступеней рядом. Снимаем системный
+   вид и рисуем стрелку сами: поле держит общую высоту. */
+select.nf-input {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 46px;
+  padding-right: 38px;
+  text-overflow: ellipsis;
+}
+
+/* Стрелка отдельным правилом и для оболочки: та задаёт фон поля целиком. */
+select.nf-input,
+[data-skin='living'] select.nf-input {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237a8580' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 18px 18px;
+}
+
+.nf-select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nf-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nf-chips button {
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 20px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-color);
+  color: var(--text-color);
+  font: 14px/1 var(--font-family);
+  cursor: pointer;
+}
+
+.nf-chips button[aria-pressed='true'] {
+  border-color: var(--go-final);
+  background: color-mix(in srgb, var(--go-final) 14%, transparent);
+  font-weight: 700;
+}
+
+.nf-row2 {
+  display: flex;
+  gap: 10px;
+}
+
+.nf-row2 > div {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Два поля в ряду одной высоты, какое бы из них ни оказалось выше. */
+.nf-row2 > div > .nf-stepper,
+.nf-row2 > div > select.nf-input {
+  flex: 1 0 auto;
+  height: auto;
+  min-height: 46px;
+}
+
+.nf-stepper {
+  min-height: 46px;
+  border: 1.5px solid var(--border-color);
+  border-radius: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.nf-stepper button {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--text-color);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.nf-stepper output {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.nf-seg {
+  display: flex;
+  border: 1.5px solid var(--border-color);
+  border-radius: 11px;
+  overflow: hidden;
+}
+
+.nf-seg button {
+  flex: 1;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--text-color);
+  font: 15px/1 var(--font-family);
+  cursor: pointer;
+}
+
+.nf-seg button + button {
+  border-left: 1px solid var(--border-color);
+}
+
+.nf-seg button[aria-pressed='true'] {
+  background: var(--go-work);
+  color: #FFFFFF;
+  font-weight: 700;
+}
+
+.nf-hint {
+  margin: 8px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.nf-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border: 1.5px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--bg-color);
+  color: var(--text-color);
+  text-align: left;
+  font: 14px/1.35 var(--font-family);
+  cursor: pointer;
+}
+
+.nf-status-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.nf-status-text b {
+  font-size: 16px;
+}
+
+.nf-dot {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.nf-status.is-green .nf-dot, .nf-dot.is-green { background: var(--status-green); }
+.nf-status.is-yellow .nf-dot, .nf-dot.is-yellow { background: var(--status-yellow); }
+.nf-status.is-red .nf-dot, .nf-dot.is-red { background: var(--status-red); }
+
+.nf-status[aria-pressed='true'].is-green { border-color: var(--status-green); background: color-mix(in srgb, var(--status-green) 10%, transparent); }
+.nf-status[aria-pressed='true'].is-yellow { border-color: var(--status-yellow); background: color-mix(in srgb, var(--status-yellow) 12%, transparent); }
+.nf-status[aria-pressed='true'].is-red { border-color: var(--status-red); background: color-mix(in srgb, var(--status-red) 10%, transparent); }
+
+.nf-status.is-green .nf-check { color: var(--status-green); }
+.nf-status.is-yellow .nf-check { color: var(--status-yellow); }
+.nf-status.is-red .nf-check { color: var(--status-red); }
+
+.nf-map-step {
+  padding: 0;
+}
+
+.nf-map {
+  position: relative;
+  flex: 1;
+  min-height: 300px;
+}
+
+.nf-map-note {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  z-index: 5;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-color);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  font-size: 14px;
+}
+
+.nf-done {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+}
+
+.nf-done-mark {
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  background: var(--status-green);
+  color: #FFFFFF;
+  display: grid;
+  place-items: center;
+}
+
+.nf-done h2 {
+  margin: 6px 0 0;
+  font-size: 20px;
+}
+
+.nf-karma {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--go-final);
+}
+
+.cab-karma {
+  padding: 14px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--go-final) 12%, transparent);
+}
+
+.cab-karma-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cab-karma-top span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--go-final);
+  font-weight: 700;
+}
+
+.cab-karma-top b {
+  font-size: 30px;
+  color: var(--go-final);
+}
+
+.cab-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 5px 11px;
+  border-radius: 16px;
+  background: var(--go-final);
+  color: #FFFFFF;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.cab-bar {
+  height: 8px;
+  margin-top: 10px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--go-final) 22%, transparent);
+  overflow: hidden;
+}
+
+.cab-bar i {
+  display: block;
+  height: 100%;
+  background: var(--go-final);
+}
+
+.cab-stats {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.cab-stats div {
+  flex: 1;
+  padding: 11px 6px;
+  border-radius: 12px;
+  background: var(--surface-color);
+  text-align: center;
+}
+
+.cab-stats b {
+  display: block;
+  font-size: 20px;
+}
+
+.cab-stats span {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.cab-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.cab-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.cab-name {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  font-weight: 600;
+}
+
+.cab-name small,
+.cab-meta small {
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.cab-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.cab-meta b {
+  color: var(--status-green);
+}
+
+/* ── Путь картографа: отправка, кабинет, очередь проверки ─────────────── */
+
+.nf-send-error {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--status-red) 12%, transparent);
+  color: var(--text-color);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.cab-queue {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 6px;
+  padding: 13px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--surface-color);
+  color: var(--text-color);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cab-queue span {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cab-queue small {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.cab-error {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cab-meta.is-pending small { color: var(--text-secondary); }
+.cab-meta.is-published small { color: var(--status-green); font-weight: 700; }
+.cab-meta.is-hidden small { color: var(--status-red); font-weight: 700; }
+
+.cab-signout {
+  margin-top: 14px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: 14px/1.2 var(--font-family);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Номер сборки: по нему видно, что открыта свежая версия. */
+.cab-build {
+  margin: 14px 0 0;
+  text-align: center;
+  font: 400 12px/1.3 var(--font-family);
+  color: var(--text-secondary);
+  opacity: 0.75;
+}
+
+.mq-nav {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+}
+
+.mq-nav button:disabled {
+  opacity: 0.35;
+}
+
+.mq-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--status-green) 12%, transparent);
+  font-size: 14px;
+}
+
+.mq-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mq-photo {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 16px;
+  background: var(--surface-color);
+}
+
+.mq-photo.is-missing {
+  margin: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.mq-name {
+  margin: 6px 0 0;
+  font-size: 21px;
+}
+
+.mq-sub {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.mq-address {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  line-height: 1.3;
+}
+
+.mq-status {
+  margin: 2px 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+}
+
+.mq-note {
+  margin: 8px 0 0;
+  font-size: 14px;
+  color: var(--text-color);
+}
+
+.mq-extra-photos {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.mq-extra-photos img {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 12px;
+  object-fit: cover;
+}
+
+.mq-facts {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.mq-facts div {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-color);
+}
+
+.mq-facts dt {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.mq-facts dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+}
+
+.mq-map {
+  position: relative;
+  height: 200px;
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.mq-foot .nf-two {
+  margin: 0;
+}
+
+/* Переключатель панели вида карты нужен только оболочке «живой интерфейс». */
+.map-view-toggle {
+  display: none;
+}
+
+/* Мини-карта места: «где я» над масштабом, в том же столбике (Алхас, 1.12). */
+.nf-card .nf-map .gps-locate-btn,
+[data-skin='living'] .nf-card .nf-map .gps-locate-btn {
+  top: 10px;
+  right: 14px;
+  bottom: auto;
+  width: 44px;
+  height: 44px;
+}
+
+/* В карточке проверки карта только показывает точку: настройки вида и «где я» не нужны. */
+.mq-map .map-view-controls,
+.mq-map .gps-locate-btn {
+  display: none;
+}
+
+.sheet-measure-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  min-height: 52px;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--surface-color);
+  color: var(--text-color);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.sheet-measure-link span {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sheet-measure-link small {
+  font-weight: 400;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+/* Отложенная отправка: объекты, которые ждут на устройстве */
+.nf-done.is-kept .nf-done-mark {
+  background: var(--status-yellow);
+  color: #1b1b1b;
+}
+.cab-outbox {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  margin-bottom: 18px;
+  border: 1px dashed var(--border-color, rgba(127, 127, 127, 0.45));
+  border-radius: 16px;
+}
+.cab-outbox .nf-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.cab-outbox .cab-list {
+  margin: 0;
+}
+.cab-outbox li.is-blocked .cab-name small {
+  color: var(--status-red);
+}
+.cab-drop {
+  margin-left: auto;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.cab-drop:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.cab-outbox-note {
+  font-weight: 700;
+}
+
+.mapper-day-wait {
+  font-weight: 800;
+  color: var(--status-yellow);
+}
+
+/* Меню: добавить место и карточка отдельного приложения Stopgap. */
+.menu-layer {
+  gap: 12px;
+  min-height: 60px;
+  text-align: left;
+}
+
+.menu-layer > svg {
+  flex: 0 0 auto;
+}
+
+.menu-layer-text {
+  font-weight: 600;
+}
+
+.menu-layer--ramps {
+  border: 2px solid #7a5af8;
+  text-decoration: none;
+}
+
+.menu-layer--ramps .menu-layer-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.menu-layer-note {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.3;
+  opacity: 0.8;
+}
+
+.menu-layer-go {
+  flex: 0 0 auto;
+}
+
+.menu-layer--ramps > svg {
+  color: #7a5af8;
+}
+
+/* Модуль погас: короткая строка поверх карты, карта под ней работает. */
+.module-down {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(22, 24, 23, 0.92);
+  color: #fff;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.module-down-close {
+  flex: none;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+/* iPhone приближает страницу, когда курсор встаёт в поле с буквами мельче 16 px,
+   и окно «уезжает» за край экрана. На сенсорных экранах поля ввода не мельче 16 px. */
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
+
+/* ── «Новый объект» одним экраном (27.11) ─────────────────────────────────
+   Снимок входа закреплён сверху, поля листаются под ним, строка помощника и
+   кнопка отправки стоят внизу. Окон «Шаг N из 5» больше нет. */
+.nf-one {
+  --nf-pad: 14px;
+  --nf-shot: 124px;
+  gap: 10px;
+  padding-top: var(--nf-pad);
+}
+
+/* Поля листаются: снимок входа уходит вверх, ряд ячеек остаётся под рукой.
+   Отступ считается от внутреннего края листаемой области, поэтому её
+   верхнее поле (--nf-pad) вычитается вместе с полем самого блока. */
+.nf-pin {
+  position: sticky;
+  top: calc(-1 * (2 * var(--nf-pad) + var(--nf-shot)));
+  z-index: 4;
+  margin: calc(-1 * var(--nf-pad)) -16px 0;
+  padding: var(--nf-pad) 16px 8px;
+  background: var(--bg-color);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.nf-pin-photo {
+  display: block;
+  width: 100%;
+  height: var(--nf-shot);
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--surface-color);
+  cursor: pointer;
+}
+
+.nf-pin-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* Пять ячеек под снимком (30.11): снятое встаёт миниатюрой, следующая пустая
+   ячейка снимает ещё, остальные показывают, сколько фото помещается. */
+.nf-cells {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.nf-pin .nf-cells {
+  margin-top: 8px;
+}
+
+.nf-cell {
+  height: 56px;
+  padding: 0;
+  border: 1.5px dashed color-mix(in srgb, var(--text-secondary) 50%, transparent);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-secondary);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+button.nf-cell {
+  cursor: pointer;
+}
+
+.nf-cell.is-next {
+  border-color: var(--text-secondary);
+}
+
+.nf-cell.is-filled {
+  border: 0;
+  background: var(--surface-color);
+}
+
+.nf-cell img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* Просмотр снятого на весь экран: фото целиком, листается пальцем. */
+.nf-viewer {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: #0B0F0D;
+  color: #FFFFFF;
+}
+
+.nf-viewer-top {
+  flex: 0 0 auto;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  padding: 0 4px 0 16px;
+  font: 600 15px/1 var(--font-family);
+}
+
+.nf-viewer-top span {
+  flex: 1;
+}
+
+.nf-viewer-top button,
+.nf-viewer-step {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.nf-viewer-track {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.nf-viewer-track::-webkit-scrollbar {
+  display: none;
+}
+
+.nf-viewer-slide {
+  position: relative;
+  flex: 0 0 100%;
+  min-width: 0;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+}
+
+.nf-viewer-slide img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.nf-viewer-foot {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+}
+
+.nf-viewer-foot .nf-btn {
+  flex: 1;
+  width: auto;
+  background: rgba(255, 255, 255, 0.14);
+  color: #FFFFFF;
+}
+
+.nf-viewer-step {
+  width: 52px;
+  height: 52px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.nf-viewer-step:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+/* Помощник занят: знак в его строке мягко мигает, пока идёт ответ. */
+.nf-companion-say.is-busy svg {
+  animation: nf-breathe 1.2s ease-in-out infinite;
+}
+
+@keyframes nf-breathe {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nf-companion-say.is-busy svg { animation: none; }
+}
+
+/* «Что это за место» стоит первым полем; пока не выбрано, карточка обведена. */
+.nf-what.is-ask {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--go-final) 60%, transparent);
+}
+
+.nf-cats button {
+  min-height: 44px;
+  padding: 0 14px;
+}
+
+.nf-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 14px 14px;
+  border-radius: 16px;
+  background: var(--surface-color);
+}
+
+.nf-card .nf-hint {
+  margin-top: 2px;
+}
+
+.nf-tag.is-ai {
+  background: color-mix(in srgb, var(--go-final) 16%, transparent);
+  color: var(--go-final);
+  font-weight: 600;
+}
+
+.nf-hint.is-ask {
+  color: var(--text-color);
+  font-weight: 600;
+}
+
+.nf-lights {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.nf-light {
+  min-height: 46px;
+  padding: 0 6px;
+  border: 1.5px solid var(--border-color);
+  border-radius: 23px;
+  background: var(--bg-color);
+  color: var(--text-color);
+  font: 600 14px/1 var(--font-family);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.nf-light.is-green .nf-dot { background: var(--status-green); }
+.nf-light.is-yellow .nf-dot { background: var(--status-yellow); }
+.nf-light.is-red .nf-dot { background: var(--status-red); }
+
+.nf-light[aria-pressed='true'].is-green { border-color: var(--status-green); background: color-mix(in srgb, var(--status-green) 16%, var(--bg-color)); }
+.nf-light[aria-pressed='true'].is-yellow { border-color: var(--status-yellow); background: color-mix(in srgb, var(--status-yellow) 20%, var(--bg-color)); }
+.nf-light[aria-pressed='true'].is-red { border-color: var(--status-red); background: color-mix(in srgb, var(--status-red) 16%, var(--bg-color)); }
+
+.nf-fold {
+  padding: 0;
+}
+
+.nf-fold-head {
+  min-height: 52px;
+  padding: 0 14px;
+  border: 0;
+  background: transparent;
+  color: var(--text-color);
+  font: 600 15px/1.2 var(--font-family);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nf-fold-head span {
+  flex: 1;
+}
+
+.nf-fold-head small {
+  font: 400 13px/1 var(--font-family);
+  color: var(--text-secondary);
+}
+
+.nf-fold-head svg {
+  transition: transform 0.18s ease;
+}
+
+.nf-fold.is-open .nf-fold-head svg {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nf-fold-head svg { transition: none; }
+}
+
+.nf-fold-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 14px 14px;
+}
+
+.nf-card .nf-map {
+  flex: 0 0 auto;
+  height: 200px;
+  min-height: 0;
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.nf-screen.is-one .nf-top span {
+  padding-left: 12px;
+}
+
+/* До первого фото рамка прежнего размера и не прилипает (30.11). */
+.nf-pin.is-empty {
+  position: static;
+  border-bottom: 0;
+}
+
+/* Разделы экрана «Новый объект» с номерами (слово Алхаса 30.11). */
+.nf-sec {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 0 8px;
+  font: 700 17px/1.2 var(--font-family);
+  color: var(--text-color);
+  scroll-margin-top: calc(var(--nf-shot) + 100px);
+}
+
+.nf-pin .nf-sec {
+  margin-top: 0;
+}
+
+.nf-sec b {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--lime, #eaf372);
+  color: #1b221f;
+  font-size: 15px;
+}
+
+/* До первого фото: пустая рамка на месте снимка открывает камеру (30.11). */
+.nf-pin-photo.is-empty {
+  height: min(52vh, 440px);
+  border: 2px dashed var(--border-color);
+  background: transparent;
+  color: var(--text-secondary);
+  font: 600 16px/1.3 var(--font-family);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.nf-pin .nf-two {
+  margin-top: 8px;
+}
+
+/* Что включить, если место не определилось. */
+.gps-locate-note {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: calc(150px + env(safe-area-inset-bottom, 0px));
+  z-index: 30;
+  padding: 14px 44px 14px 16px;
+  border-radius: 18px;
+  background: rgba(22, 24, 23, 0.94);
+  color: #fff;
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.gps-locate-note b {
+  display: block;
+  margin-bottom: 6px;
+}
+
+.gps-locate-note ol {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.gps-locate-note li + li {
+  margin-top: 4px;
+}
+
+.gps-locate-note-close {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  background: none;
+  color: #fff;
+  font-size: 24px;
+  cursor: pointer;
+}
+
+/* Путеводитель при первом входе и названия кружков. */
+.map-tour {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  cursor: pointer;
+}
+
+/* Окно кружка открыто: карту не затемняем, название — плашкой сверху. */
+.map-name-tag.is-banner {
+  top: calc(16px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  background: #eaf372;
+  color: #161817;
+}
+
+.map-tour-ring {
+  position: fixed;
+  border-radius: 999px;
+  box-shadow: 0 0 0 3px #eaf372, 0 0 0 9999px rgba(12, 14, 13, 0.6);
+  transition: all 0.25s ease;
+  pointer-events: none;
+}
+
+.map-name-tips {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  pointer-events: none;
+}
+
+.map-name-tag {
+  position: fixed;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: #161817;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.22);
+  pointer-events: none;
+  animation: map-name-in 0.22s ease-out both;
+}
+
+.map-name-tag.is-left { transform: translateY(-50%); transform-origin: right center; }
+.map-name-tag.is-right { transform: translateY(-50%); transform-origin: left center; }
+.map-name-tag.is-top { transform: translate(-50%, -100%); transform-origin: center bottom; }
+
+/* Карточка шага знакомства: название, строка о том, что внутри, номер шага. */
+.map-tour-card {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: min(260px, calc(100vw - 32px));
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: #161817;
+  color: #fff;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+  animation: map-name-in 0.22s ease-out both;
+}
+.map-tour-card b { font-size: 17px; font-weight: 700; }
+.map-tour-card span { font-size: 15px; line-height: 1.35; color: rgba(255, 255, 255, 0.86); }
+.map-tour-card small { margin-top: 4px; font-size: 13px; color: #eaf372; }
+.map-tour-card.is-left { transform: translateY(-50%); transform-origin: right center; }
+.map-tour-card.is-right { transform: translateY(-50%); transform-origin: left center; }
+.map-tour-card.is-top { transform: translate(-50%, -100%); transform-origin: center bottom; }
+.map-tour-card.is-banner {
+  top: calc(16px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(340px, calc(100vw - 32px));
+}
+
+@keyframes map-name-in {
+  from { opacity: 0; scale: 0.6; }
+  to { opacity: 1; scale: 1; }
+}
+
+/* Фото места: вход крупно, фото 2–5 рядом миниатюрами; касание — на весь экран. */
+.sheet-photo-open,
+.mq-photo-open,
+.sheet-photo-row button,
+.mq-extra-photos button {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+
+.sheet-photo-open,
+.mq-photo-open {
+  width: 100%;
+}
+
+.sheet-photo-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.sheet-photo-row button {
+  flex: 0 0 64px;
+  height: 64px;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.sheet-photo-row img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* Просмотр, вынесенный поверх всего экрана (карточка места, очередь). */
+body > .nf-viewer {
+  position: fixed;
+  z-index: 2000;
+}
+
+/* Светофор слева (Алхас, 1.12): три огня в корпусе шириной с логотип (44 px)
+   и отдельное круглое окошко с пурпурной точкой приставного пандуса под ним. */
+.map-legend {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.map-legend-light {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 8px 22px rgba(22, 24, 23, 0.14);
+}
+
+/* Пурпурная точка в таком же круглом окошке 44 px, как логотип и кнопки (Алхас, 1.12). */
+.map-legend-ramp {
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 8px 22px rgba(22, 24, 23, 0.14);
+}
+
+.map-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 22px;
+  background: transparent;
+  color: #16273a;
+  font: inherit;
+  font-size: 15px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.map-legend-dot {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 50%;
+  transition: opacity 0.2s ease, box-shadow 0.2s ease;
+}
+
+/* Выбран один огонь: он горит, остальные гаснут, как у светофора. */
+.map-legend-light.has-choice .map-legend-row:not(.is-on) .map-legend-dot {
+  opacity: 0.25;
+}
+
+.map-legend-light .map-legend-row.is-on .map-legend-dot {
+  box-shadow: 0 0 0 3px #ffffff;
+}
+
+.map-legend-ramp .map-legend-row.is-on .map-legend-dot {
+  box-shadow: 0 0 0 3px #ffffff;
+}
+
+
+.map-legend.is-open .map-legend-row {
+  padding-right: 16px;
 }

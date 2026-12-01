@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LeafletMap } from './LeafletMap';
+import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MapLegend } from './map/MapLegend';
+import { MapLibreMap } from './map/MapLibreMap';
 import { MapHeader } from './MapHeader';
 import { MapFooter } from './MapFooter';
+import { ControlNameTips, MapTour, hasSeenTour, type TourShow } from './MapTour';
 import { MapFilters } from './MapFilters';
 import { MenuOverlay } from './MenuOverlay';
 import { PlaceSheet, type PlaceSheetState } from './PlaceSheet';
 import { EmailOtpSheet } from './EmailOtpSheet';
 import { PublicAddSheet } from './PublicAddSheet';
+import { readDay, type DayEntry } from './mapper/dayLog';
 import {
   applyPlaceFilters,
   fetchPlaceById,
@@ -16,15 +19,34 @@ import {
   type PlaceFilters,
   type PublicPlace,
   type StatusFilter,
+  hasActiveFilters,
 } from '../services/places';
 import type { SubmitPublicPlaceResult } from '../services/submit-place';
 import {
-  getPublicSession,
+  maskEmailDomain,
+  rememberedIdentity,
   signOutPublicUser,
-  subscribePublicSession,
+  subscribePublicAuth,
 } from '../services/publicAuth';
+import {
+  canModerate,
+  countMyPending,
+  fetchMapperAccount,
+  fetchModerationQueue,
+  type MapperAccount,
+} from '../services/moderation';
+import { getMapperOutbox } from '../services/mapper-outbox';
 import { isSupabaseConfigured } from '../services/supabase';
 import type { Place } from '../types';
+import { MOOD_EVENT, currentMood, currentSkin, setMapScreen } from '../utils/skin';
+import { canUseLive } from '../services/assistantApi';
+import { BrandMark } from './BrandMark';
+import { ModuleBoundary } from '../modules/ModuleBoundary';
+import { useModuleFlags } from '../modules/useModuleFlags';
+import type { MapperScreen } from '../modules/mapper/MapperModule';
+
+// Модули грузятся отдельными кусками кода: основа открывается и без них.
+const MapperModule = lazy(() => import('../modules/mapper/MapperModule'));
 
 function toMapPlace(place: PublicPlace): Place {
   return {
@@ -54,9 +76,19 @@ function toMapPlace(place: PublicPlace): Place {
 }
 
 export function PublicMap() {
-  const [theme] = useState<'light' | 'dark'>(() =>
-    window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark',
-  );
+  // В оболочке «живой интерфейс» светлое по умолчанию, тёмное — только настроение «Ночь».
+  const livingSkin = currentSkin() === 'living';
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    if (livingSkin) return currentMood() === 'night' ? 'dark' : 'light';
+    return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  });
+
+  useEffect(() => {
+    if (!livingSkin) return;
+    const onMood = () => setTheme(currentMood() === 'night' ? 'dark' : 'light');
+    window.addEventListener(MOOD_EVENT, onMood);
+    return () => window.removeEventListener(MOOD_EVENT, onMood);
+  }, [livingSkin]);
   const [places, setPlaces] = useState<PublicPlace[]>([]);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -66,17 +98,57 @@ export function PublicMap() {
   const [sheetState, setSheetState] = useState<PlaceSheetState>('idle');
   const [sheetError, setSheetError] = useState<string | undefined>();
   const [menuOpen, setMenuOpen] = useState(false);
+  // Путеводитель при первом входе: ждёт, пока карта поставит свои кнопки.
+  const [tourOpen, setTourOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [filters, setFilters] = useState<PlaceFilters>({
+  const [filters, setFilters] = useState<PlaceFilters>(() => ({
     categories: [],
     status: 'all',
-    query: '',
-  });
+    query: typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('q')?.trim() ?? '' : '',
+  }));
   const [cabinetNote, setCabinetNote] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
-  const [authEmail, setAuthEmail] = useState<string | null>(null);
+  // Модули включаются и выключаются флагом (src/modules/registry.ts); выключенный модуль основа не рисует.
+  const moduleFlags = useModuleFlags();
+  // «Пандусы» — отдельное приложение Stopgap; флаг гасит ссылки на него.
+  const rampsOn = moduleFlags.ramps;
+  // Путь картографа — единственный путь добавления (решение Алхаса 25.11, два
+  // сценария). Раньше он открывался только адресом ?mapper=1, и без этой
+  // приставки (возврат из Stopgap, своя закладка) всплывал старый мастер в
+  // четыре шага (Алхас, 1.12). Теперь его выключает только флаг модуля.
+  const mapperEnabled = moduleFlags.mapper;
+  // Какой экран модуля «картограф» открыт: путь, кабинет или очередь проверки.
+  const [mapperScreen, setMapperScreen] = useState<MapperScreen | null>(null);
+  const mapperOpen = mapperScreen === 'flow';
+  const dayOpen = mapperScreen === 'day';
+  const queueOpen = mapperScreen === 'queue';
+  const [dayEntries, setDayEntries] = useState<DayEntry[]>(() => (mapperEnabled ? readDay() : []));
+  const [flowKey, setFlowKey] = useState(0);
+  // Предварительный замер из разговора координатора с помощником.
+  const getCenterRef = useRef<(() => { lat: number; lng: number } | null) | null>(null);
+  // Кто входил на этом устройстве и не выходил, известно сразу, без сети: окно
+  // входа такому человеку не показывается (слово Алхаса 30.11).
+  const [authEmail, setAuthEmail] = useState<string | null>(() => rememberedIdentity()?.email ?? null);
+  // Идентификатор вошедшего: к нему привязаны объекты, ждущие отправки на устройстве.
+  const [authUserId, setAuthUserId] = useState<string | null>(() => rememberedIdentity()?.id ?? null);
+  // Сессия прочитана и годна: до этого сервер о человеке не спрашиваем.
+  const [sessionLive, setSessionLive] = useState(false);
+  // Первое слово о входе получено: «ещё читаем» и «нет связи» теперь различимы.
+  const [authSettled, setAuthSettled] = useState(false);
+  const [waitingCount, setWaitingCount] = useState(0);
+  // Свои объекты на проверке: число на кнопке «Кабинет».
+  const [reviewCount, setReviewCount] = useState(0);
+  const [reviewTick, setReviewTick] = useState(0);
+  const [outboxNote, setOutboxNote] = useState<string | null>(null);
   const [pendingAddAfterAuth, setPendingAddAfterAuth] = useState(false);
+  // Путь картографа: куда вести после входа и кто вошёл.
+  const [pendingMapperAfterAuth, setPendingMapperAfterAuth] = useState<'flow' | 'cabinet' | null>(null);
+  const [account, setAccount] = useState<MapperAccount | null>(null);
+  const [accountFailed, setAccountFailed] = useState(false);
+  // Профиль не загрузился: следующее открытие кабинета читает его заново.
+  const [profileAttempt, setProfileAttempt] = useState(0);
+  const [queueCount, setQueueCount] = useState<number | null>(null);
   const [authSheetKey, setAuthSheetKey] = useState(0);
   const [addSheetKey, setAddSheetKey] = useState(0);
 
@@ -89,21 +161,109 @@ export function PublicMap() {
     document.documentElement.className = theme;
   }, [theme]);
 
+  useEffect(
+    () =>
+      subscribePublicAuth(({ identity, live }) => {
+        setAuthEmail(identity?.email ?? null);
+        setAuthUserId(identity?.id ?? null);
+        setSessionLive(live);
+        setAuthSettled(true);
+        // Вход пропал: кабинет и очередь без человека не показываются.
+        if (!identity) setMapperScreen((screen) => (screen === 'flow' ? screen : null));
+      }),
+    [],
+  );
+
+  // Профиль нужен только пути картографа: роль решает, показывать ли очередь проверки.
   useEffect(() => {
+    if (!mapperEnabled || !authEmail || !sessionLive) return;
     let cancelled = false;
-    void getPublicSession().then((session) => {
-      if (!cancelled) {
-        setAuthEmail(session?.user.email ?? null);
-      }
-    });
-    const unsubscribe = subscribePublicSession((session) => {
-      setAuthEmail(session?.user.email ?? null);
-    });
+    void fetchMapperAccount()
+      .then(async (next) => {
+        if (cancelled) return;
+        setAccount(next);
+        setAccountFailed(next == null);
+        if (!canModerate(next?.role)) {
+          setQueueCount(null);
+          return;
+        }
+        const queue = await fetchModerationQueue();
+        if (!cancelled) setQueueCount(queue.length);
+      })
+      .catch(() => {
+        // Кабинет скажет, что не загрузился; путь добавления от этого не зависит.
+        if (!cancelled) {
+          setAccount(null);
+          setAccountFailed(true);
+        }
+      });
     return () => {
       cancelled = true;
-      unsubscribe();
     };
-  }, []);
+  }, [mapperEnabled, authEmail, sessionLive, profileAttempt]);
+
+  // Отложенные объекты уходят сами: при открытии карты, при возврате связи
+  // и когда сессия обновилась после слабой сети.
+  useEffect(() => {
+    if (!mapperEnabled || !authUserId || !sessionLive) return;
+    let cancelled = false;
+    const flush = () => {
+      void getMapperOutbox()
+        .flush(authUserId, { auto: true })
+        .then((result) => {
+          if (cancelled) return;
+          setWaitingCount(result.left.length);
+          if (result.sent > 0) {
+            setOutboxNote(`Ушло на проверку: ${result.sent}`);
+            setReviewTick((n) => n + 1);
+          }
+        })
+        .catch(() => undefined);
+    };
+    flush();
+    window.addEventListener('online', flush);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('online', flush);
+    };
+  }, [mapperEnabled, authUserId, sessionLive]);
+
+  // Счётчик на кнопке кабинета обновляется, когда человек вернулся на карту.
+  useEffect(() => {
+    if (!mapperEnabled || !authUserId || mapperOpen || dayOpen) return;
+    let cancelled = false;
+    void getMapperOutbox()
+      .list(authUserId)
+      .then((list) => {
+        if (!cancelled) setWaitingCount(list.length);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [mapperEnabled, authUserId, mapperOpen, dayOpen]);
+
+  // Сколько своих объектов на проверке. Пересчитывается при входе, при возврате
+  // на карту из шагов, кабинета и очереди и когда отложенное ушло само.
+  useEffect(() => {
+    if (!mapperEnabled || !authUserId || !sessionLive || mapperOpen || dayOpen || queueOpen) return;
+    let cancelled = false;
+    void countMyPending(authUserId)
+      .then((count) => {
+        if (!cancelled) setReviewCount(count);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [mapperEnabled, authUserId, sessionLive, mapperOpen, dayOpen, queueOpen, reviewTick]);
+
+  const shownWaiting = authUserId ? waitingCount : 0;
+  const shownReview = authUserId ? reviewCount : 0;
+
+  // После выхода прежний профиль не показывается, даже пока состояние не сброшено.
+  const shownAccount = authEmail ? account : null;
+  const shownQueueCount = authEmail ? queueCount : null;
 
   const reloadPlaces = useCallback(async () => {
     const data = await fetchPublishedPlaces();
@@ -223,7 +383,53 @@ export function PublicMap() {
     setAuthOpen(true);
   }, [authEmail]);
 
+  const requestMapperSignIn = useCallback((target: 'flow' | 'cabinet') => {
+    setPendingMapperAfterAuth(target);
+    setAuthSheetKey((key) => key + 1);
+    setAuthOpen(true);
+  }, []);
+
+  const beginMapperFlow = useCallback(() => {
+    // Объект уходит на сервер от имени человека, поэтому вход нужен до первого шага:
+    // иначе картограф заполнит карточку и упрётся в отказ на последнем.
+    if (authEmail) {
+      setMapperScreen('flow');
+      return;
+    }
+    requestMapperSignIn('flow');
+  }, [authEmail, requestMapperSignIn]);
+
+  /** «Добавить локацию» из меню: сразу добавление. */
+  const handleMenuAddLocation = useCallback(() => {
+    setMenuOpen(false);
+    if (mapperEnabled) beginMapperFlow();
+    else beginAddFlow();
+  }, [beginAddFlow, beginMapperFlow, mapperEnabled]);
+
+  // Карта во весь экран: пока открыта сама карта, полосы браузера берут её цвет.
+  const mapOnScreen = livingSkin && loadState === 'ready' && mapperScreen === null;
+  useEffect(() => {
+    if (!mapOnScreen) return;
+    setMapScreen(true);
+    return () => setMapScreen(false);
+  }, [mapOnScreen]);
+
   const handleCabinet = useCallback(() => {
+    if (mapperEnabled) {
+      // Слово Алхаса 30.11: промежуточного экрана «Войдите…» нет, без входа
+      // «Кабинет» сразу открывает окно входа, после кода ведёт в кабинет.
+      if (authEmail) {
+        // Профиль в прошлый раз не загрузился: открытие кабинета читает его заново.
+        if (accountFailed) {
+          setAccountFailed(false);
+          setProfileAttempt((n) => n + 1);
+        }
+        setMapperScreen('day');
+      } else {
+        requestMapperSignIn('cabinet');
+      }
+      return;
+    }
     // Уже вошёл — сразу открываем форму: добавить место можно один раз,
     // и человек, зашедший в кабинет, приходит именно за этим.
     if (authEmail) {
@@ -236,16 +442,59 @@ export function PublicMap() {
     setPendingAddAfterAuth(true);
     setAuthSheetKey((key) => key + 1);
     setAuthOpen(true);
-  }, [authEmail]);
+  }, [accountFailed, authEmail, mapperEnabled, requestMapperSignIn]);
+
+  // Знакомство: кружок на шаге открывается по-настоящему и показывает своё.
+  // Знакомство начинается, когда карта и места уже на экране.
+  useEffect(() => {
+    if (loadState !== 'ready' || hasSeenTour()) return;
+    const id = window.setTimeout(() => setTourOpen(true), 1500);
+    return () => window.clearTimeout(id);
+  }, [loadState]);
+
+  const tourShow = useCallback(
+    (show: TourShow) => {
+      if (show === 'place') {
+        const first = visiblePlaces[0];
+        if (first) void openPlaceSheet(first.id);
+      } else if (show === 'search') setFiltersOpen(true);
+      else if (show === 'menu') setMenuOpen(true);
+      else if (show === 'view') {
+        const toggle = document.querySelector<HTMLButtonElement>('.map-view-controls:not(.is-open) .map-view-toggle');
+        toggle?.click();
+      } else if (show === 'add') handleMenuAddLocation();
+      else if (show === 'cabinet') handleCabinet();
+    },
+    [handleCabinet, handleMenuAddLocation, openPlaceSheet, visiblePlaces],
+  );
+
+  const tourHide = useCallback(() => {
+    setMenuOpen(false);
+    setFiltersOpen(false);
+    closeSheet();
+    setAuthOpen(false);
+    setAddOpen(false);
+    setPendingAddAfterAuth(false);
+    setPendingMapperAfterAuth(null);
+    setMapperScreen(null);
+    document.querySelector<HTMLButtonElement>('.map-view-controls.is-open .map-view-toggle')?.click();
+  }, [closeSheet]);
 
   const handleAuthVerified = useCallback(() => {
     setAuthOpen(false);
+    if (pendingMapperAfterAuth) {
+      const target = pendingMapperAfterAuth;
+      setPendingMapperAfterAuth(null);
+      if (target === 'flow') setMapperScreen('flow');
+      else setMapperScreen('day');
+      return;
+    }
     if (pendingAddAfterAuth) {
       setPendingAddAfterAuth(false);
       setAddSheetKey((key) => key + 1);
       setAddOpen(true);
     }
-  }, [pendingAddAfterAuth]);
+  }, [pendingAddAfterAuth, pendingMapperAfterAuth]);
 
   const handlePlaceSubmitted = useCallback(
     async (result: SubmitPublicPlaceResult) => {
@@ -315,15 +564,14 @@ export function PublicMap() {
           setFiltersOpen(true);
           setMenuOpen(false);
         }}
-        filterQuery={filters.query}
-        onFilterQueryChange={(query) => setFilters((current) => ({ ...current, query }))}
+        filterActive={hasActiveFilters(filters)}
         menuOpen={menuOpen}
         menuButtonRef={menuButtonRef}
         filterButtonRef={filterButtonRef}
       />
 
       <main className="public-map-main">
-        <LeafletMap
+        <MapLibreMap
           places={visiblePlaces}
           selectedPlaceId={selectedPlaceId}
           theme={theme}
@@ -331,14 +579,57 @@ export function PublicMap() {
           onClearSelection={closeSheet}
           useBrowserGeolocation
           onMarkerButton={handleMarkerButton}
+          onCenterApi={(fn) => {
+            getCenterRef.current = fn;
+          }}
         />
+        <MapLegend filters={filters} onChange={setFilters} />
+        {/* В живой оболочке объект добавляет центральная кнопка, а число ждущих видно у входа в кабинет. */}
+        {!livingSkin && mapperEnabled && !mapperOpen && !dayOpen && !queueOpen && (
+          <div className="mapper-fab-row">
+            <button type="button" className="mapper-day-btn" onClick={handleCabinet}>
+              Сегодня · {dayEntries.length}
+              {shownWaiting > 0 && <span className="mapper-day-wait"> · ждут {shownWaiting}</span>}
+            </button>
+            <button type="button" className="mapper-fab" onClick={beginMapperFlow}>
+              + Добавить объект
+            </button>
+          </div>
+        )}
+        {mapperEnabled && mapperScreen && (
+          <ModuleBoundary id="mapper" title="Добавить локацию" onDismiss={() => setMapperScreen(null)}>
+            <MapperModule
+              screen={mapperScreen}
+              theme={theme}
+              flowKey={flowKey}
+              ownerId={authUserId}
+              canLive={canUseLive(shownAccount?.role)}
+              account={shownAccount}
+              // Сессия не обновилась из-за связи: кабинет говорит об этом, а не ждёт молча.
+              accountFailed={accountFailed || (authSettled && !sessionLive)}
+              accountLabel={authEmail ? maskEmailDomain(authEmail) : null}
+              queueCount={shownQueueCount}
+              getCenter={() => getCenterRef.current?.() ?? null}
+              onScreen={setMapperScreen}
+              onAnother={() => setFlowKey((k) => k + 1)}
+              onSaved={setDayEntries}
+              onSignOut={() => {
+                setMapperScreen(null);
+                void signOutPublicUser();
+              }}
+              onQueueChanged={(left, published) => {
+                setQueueCount(left);
+                // Опубликованное сразу должно появиться на карте под очередью.
+                if (published) void reloadPlaces().catch(() => undefined);
+              }}
+            />
+          </ModuleBoundary>
+        )}
         <MenuOverlay
           open={menuOpen}
           onClose={() => setMenuOpen(false)}
-          onAddLocation={() => {
-            setMenuOpen(false);
-            beginAddFlow();
-          }}
+          onAddLocation={handleMenuAddLocation}
+          rampsAvailable={rampsOn}
           returnFocusRef={menuButtonRef}
         />
         <MapFilters
@@ -359,6 +650,7 @@ export function PublicMap() {
             closeSheet();
           }}
           onRetry={() => selectedPlaceId && void openPlaceSheet(selectedPlaceId)}
+          showMeasure={rampsOn && mapperEnabled}
         />
         <EmailOtpSheet
           // Префикс обязателен: оба счётчика стартуют с нуля, и без него
@@ -369,6 +661,7 @@ export function PublicMap() {
           onClose={() => {
             setAuthOpen(false);
             setPendingAddAfterAuth(false);
+            setPendingMapperAfterAuth(null);
           }}
           onVerified={handleAuthVerified}
         />
@@ -381,10 +674,27 @@ export function PublicMap() {
         />
       </main>
 
+      {/* Одна кнопка на карте: она начинает тот же путь, что «Добавить локацию» в меню. */}
+      {livingSkin && (
+        <button type="button" className="lv-dome" aria-label="Добавить объект" onClick={handleMenuAddLocation}>
+          <BrandMark size={34} />
+        </button>
+      )}
+
       <MapFooter
         onCabinet={handleCabinet}
-        onDisabledLink={(label) => setCabinetNote(`${label} — ссылка появится позже`)}
+        review={livingSkin && mapperEnabled ? shownReview : 0}
+        waiting={livingSkin && mapperEnabled ? shownWaiting : 0}
       />
+
+      {outboxNote && (
+        <div className="public-toast" role="status">
+          {outboxNote}
+          <button type="button" className="public-toast-close" onClick={() => setOutboxNote(null)}>
+            Закрыть
+          </button>
+        </div>
+      )}
 
       {cabinetNote && (
         <div className="public-toast" role="status">
@@ -403,6 +713,8 @@ export function PublicMap() {
           </button>
         </div>
       )}
+      <ControlNameTips />
+      {tourOpen && <MapTour onShow={tourShow} onHide={tourHide} onDone={() => setTourOpen(false)} />}
     </div>
   );
 }

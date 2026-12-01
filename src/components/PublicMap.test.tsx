@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { PublicMap } from './PublicMap';
 import type { PublicPlace } from '../services/places';
+import { resetModulesForTests } from '../modules/registry';
 
 const mockPlaces: PublicPlace[] = [
   {
@@ -63,14 +64,14 @@ vi.mock('../services/supabase', () => ({
 }));
 
 vi.mock('../services/publicAuth', () => ({
-  getPublicSession: vi.fn().mockResolvedValue(null),
-  subscribePublicSession: vi.fn(() => () => undefined),
+  rememberedIdentity: vi.fn(() => null),
+  subscribePublicAuth: vi.fn(() => () => undefined),
   maskEmailDomain: (email: string) => email,
   signOutPublicUser: vi.fn().mockResolvedValue(undefined),
   requestEmailOtp: vi.fn(),
   verifyEmailOtp: vi.fn(),
   isValidEmail: (email: string) => email.includes('@'),
-  isValidOtpCode: (code: string) => /^\d{8}$/.test(code),
+  isValidOtpCode: (code: string) => /^(\d{6}|\d{8})$/.test(code),
   normalizeEmail: (email: string) => email.trim().toLowerCase(),
   otpResendRemainingMs: () => 0,
   OTP_RESEND_COOLDOWN_MS: 60_000,
@@ -134,8 +135,8 @@ vi.mock('../services/places', async (importOriginal) => {
   };
 });
 
-vi.mock('./LeafletMap', () => ({
-  LeafletMap: ({
+vi.mock('./map/MapLibreMap', () => ({
+  MapLibreMap: ({
     places,
     selectedPlaceId,
     onSelectPlace,
@@ -184,6 +185,9 @@ describe('PublicMap integration', () => {
 
   afterEach(() => {
     cleanup();
+    resetModulesForTests();
+    window.history.replaceState(null, '', '/');
+    vi.restoreAllMocks();
   });
 
   it('loads published places and renders markers', async () => {
@@ -220,7 +224,7 @@ describe('PublicMap integration', () => {
     await renderLoadedMap();
 
     await user.click(filterTriggerButton());
-    await user.click(screen.getByRole('button', { name: /На проверке/i }));
+    await user.click(screen.getByRole('button', { name: /Ещё не оценено/i }));
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Кафе Серый' })).toBeTruthy();
@@ -264,7 +268,7 @@ describe('PublicMap integration', () => {
 
     const filterTrigger = filterTriggerButton();
     await user.click(filterTrigger);
-    await user.click(screen.getByRole('button', { name: /На проверке/i }));
+    await user.click(screen.getByRole('button', { name: /Ещё не оценено/i }));
 
     await waitFor(() => {
       expect(filterTrigger).toBe(document.activeElement);
@@ -290,6 +294,8 @@ describe('PublicMap integration', () => {
   // Вход через «Кабинет» — путь, которым человек идёт, не найдя кнопку
   // добавления в меню. Раньше он упирался в тупик: код принят, а формы нет.
   it('leads from cabinet login straight to the add form', async () => {
+    // Старый мастер в четыре шага живёт только при выключенном модуле картографа.
+    window.history.replaceState(null, '', '/?modules=-mapper');
     const user = userEvent.setup();
     await renderLoadedMap();
 
@@ -309,6 +315,8 @@ describe('PublicMap integration', () => {
   });
 
   it('opens add sheet after OTP verification', async () => {
+    // Старый мастер в четыре шага живёт только при выключенном модуле картографа.
+    window.history.replaceState(null, '', '/?modules=-mapper');
     const user = userEvent.setup();
     await renderLoadedMap();
     await user.click(screen.getByRole('button', { name: /меню/i }));
@@ -317,7 +325,28 @@ describe('PublicMap integration', () => {
     expect(screen.getByRole('button', { name: 'Mock publish gray pin' })).toBeTruthy();
   });
 
+  // Карта и Stopgap — два приложения: карточка меню открывает Stopgap отдельной страницей.
+  it('opens Stopgap as a separate app from the menu card', async () => {
+    const user = userEvent.setup();
+    await renderLoadedMap();
+    await user.click(screen.getByRole('button', { name: /меню/i }));
+
+    const card = screen.getByRole('link', { name: /мобильный пандус/i });
+    const url = new URL(card.getAttribute('href') ?? '');
+    expect(url.origin).toBe('https://goapsny-stopgap.vercel.app');
+    expect(url.searchParams.get('measure')).toBe('1');
+    expect(url.searchParams.get('mode')).toBe('wizard');
+    // Отдельное приложение открывается своим окном, карта остаётся (Алхас 30.11).
+    expect(card.getAttribute('target')).toBe('_blank');
+    // Заглушек и слоя замеров в карте больше нет.
+    expect(screen.queryByText(/скоро/i)).toBeNull();
+    expect(screen.queryByText(/вход для волонтёров/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: /замерить вход здесь/i })).toBeNull();
+  });
+
   it('reloads places after a successful submit and renders the new gray marker', async () => {
+    // Старый мастер в четыре шага живёт только при выключенном модуле картографа.
+    window.history.replaceState(null, '', '/?modules=-mapper');
     const newGrayPlace: PublicPlace = {
       id: 'new-gray-place',
       name: 'Новая серая метка',
@@ -367,6 +396,8 @@ describe('PublicMap integration', () => {
   });
 
   it('shows the submitted gray marker immediately before the list reload finishes', async () => {
+    // Старый мастер в четыре шага живёт только при выключенном модуле картографа.
+    window.history.replaceState(null, '', '/?modules=-mapper');
     const user = userEvent.setup();
     await renderLoadedMap();
 
@@ -414,6 +445,8 @@ describe('PublicMap integration', () => {
 
   // DG-3: при сбое сервера показываем правду, а не выдуманные данные.
   it('keeps the submitted marker with real form data when reload after submit fails', async () => {
+    // Старый мастер в четыре шага живёт только при выключенном модуле картографа.
+    window.history.replaceState(null, '', '/?modules=-mapper');
     const user = userEvent.setup();
     await renderLoadedMap();
 
@@ -437,5 +470,46 @@ describe('PublicMap integration', () => {
     for (const place of mockPlaces) {
       expect(screen.getByRole('button', { name: place.name })).toBeTruthy();
     }
+  });
+  // Решение Арбитра 25.11: внешние ссылки убраны с карты в меню, на карте остаётся «Кабинет».
+  it('keeps project links in the menu, not on the map', async () => {
+    const user = userEvent.setup();
+    await renderLoadedMap();
+    expect(screen.queryByRole('link', { name: 'Instagram GoApsny' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Кабинет' })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: /меню/i }));
+    expect(screen.getByRole('link', { name: 'Instagram GoApsny' }).getAttribute('href')).toBe(
+      'https://instagram.com/go_apsny',
+    );
+    expect(screen.getByRole('link', { name: 'Telegram GoApsny' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Сайт' }).getAttribute('href')).toBe('https://goapsny.org');
+  });
+});
+
+describe('PublicMap: модули включаются и выключаются, сбой модуля не роняет основу', () => {
+  beforeEach(() => {
+    vi.mocked(fetchPublishedPlaces).mockReset();
+    vi.mocked(fetchPlaceById).mockReset();
+    vi.mocked(fetchPublishedPlaces).mockResolvedValue(mockPlaces);
+    vi.mocked(fetchPlaceById).mockImplementation(async (id) => mockPlaces.find((p) => p.id === id) ?? null);
+  });
+
+  afterEach(() => {
+    cleanup();
+    resetModulesForTests();
+    window.history.replaceState(null, '', '/');
+    vi.restoreAllMocks();
+  });
+
+  it('«пандусы» выключены флагом: карточки в меню нет, карта работает', async () => {
+    window.history.replaceState(null, '', '/?modules=-ramps&layer=ramps');
+    const user = userEvent.setup();
+    await renderLoadedMap();
+
+    expect(screen.getByRole('button', { name: 'Магазин Зелёный' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /меню/i }));
+    expect(screen.queryByRole('link', { name: /приставные пандусы/i })).toBeNull();
+    expect((screen.getByRole('button', { name: /добавить локацию/i }) as HTMLButtonElement).disabled).toBe(false);
   });
 });

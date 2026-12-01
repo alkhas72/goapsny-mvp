@@ -1,5 +1,5 @@
 import type { AccessibilityStatus } from '../../shared/index';
-import { statusColor, statusLabel } from '../../utils/status';
+import { RAMP_COLOR, statusColor, statusLabel } from '../../utils/status';
 
 /**
  * Pin markup shared with the Leaflet implementation. Kept byte-for-byte
@@ -30,9 +30,9 @@ export function buildPinHtml({
       ? statusColor(status as AccessibilityStatus)
       : '#A0A8B0';
   const hasPortableRamp = rampType === 'portable_available' || rampType === 'portable_on_request';
-  const isPurpleCenter = hasPortableRamp && (status === 'green' || status === 'yellow');
-  const centerFill = isPurpleCenter ? '#7A5AF8' : '#FFFFFF';
-  const centerStroke = isPurpleCenter ? 'stroke="#FFFFFF" stroke-width="2.5"' : '';
+  const isRampCenter = hasPortableRamp;
+  const centerFill = isRampCenter ? RAMP_COLOR : '#FFFFFF';
+  const centerStroke = isRampCenter ? 'stroke="#FFFFFF" stroke-width="2.5"' : '';
   const label = escapeAttr(`${placeName}, ${statusLabel(status as AccessibilityStatus)}`);
 
   return `
@@ -40,7 +40,7 @@ export function buildPinHtml({
       <span class="map-pin-wrapper ${isSelected ? 'is-selected' : ''}" aria-hidden="true">
         <svg width="28" height="36" viewBox="0 0 28 36" fill="none" xmlns="http://www.w3.org/2000/svg">
           <path d="M14 36C14 36 27 24 27 14C27 6.8 21.2 1 14 1C6.8 1 1 6.8 1 14C1 24 14 36 14 36Z" fill="${statusColorValue}" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="round"/>
-          <circle cx="14" cy="14" r="5.5" fill="${centerFill}" ${centerStroke}/>
+          <circle cx="14" cy="14" r="8.5" fill="${centerFill}" ${centerStroke}/>
         </svg>
       </span>
     </button>

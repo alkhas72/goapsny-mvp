@@ -29,9 +29,15 @@ describe('EmailOtpSheet', () => {
     cleanup();
   });
 
-  it('explains that viewing is free and email is only for adding', () => {
+  // Текст Алхаса 29.11, слово в слово.
+  it('says why registration is needed and where the code comes from', () => {
     render(<EmailOtpSheet open onClose={() => undefined} onVerified={() => undefined} />);
-    expect(screen.getByText(/просмотр карты не требует регистрации/i)).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Для добавления объектов на карту требуется регистрация. Введите свой email и получите шестизначный код подтверждения.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/просмотр карты не требует регистрации/i)).toBeNull();
   });
 
   it('validates email before requesting a code', async () => {

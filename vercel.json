@@ -5,6 +5,16 @@
       "source": "/public.html",
       "destination": "/",
       "permanent": true
+    },
+    {
+      "source": "/search",
+      "destination": "/",
+      "permanent": false
     }
-  ]
+  ],
+  "functions": {
+    "api/*.js": {
+      "includeFiles": ".env.development"
+    }
+  }
 }
