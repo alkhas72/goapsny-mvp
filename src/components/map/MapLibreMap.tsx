@@ -141,7 +141,7 @@ function createMarkerRoot({
   const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
   circle.setAttribute('cx', '14');
   circle.setAttribute('cy', '14');
-  circle.setAttribute('r', '5.5');
+  circle.setAttribute('r', '8.5');
   circle.setAttribute('fill', isCoralCenter ? RAMP_COLOR : '#FFFFFF');
   if (isCoralCenter) {
     circle.setAttribute('stroke', '#FFFFFF');

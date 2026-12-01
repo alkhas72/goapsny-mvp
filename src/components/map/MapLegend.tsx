@@ -49,25 +49,33 @@ export function MapLegend({ filters, onChange }: MapLegendProps) {
     else onChange({ ...filters, status: on ? 'all' : key });
   };
 
+  const renderRow = (row: (typeof ROWS)[number]) => {
+    const on = isOn(filters, row.key);
+    return (
+      <button
+        key={row.key}
+        type="button"
+        className={`map-legend-row${on ? ' is-on' : ''}`}
+        aria-pressed={on}
+        aria-label={row.label}
+        data-touch-target="44"
+        onClick={() => toggle(row.key)}
+      >
+        <span className="map-legend-dot" style={{ backgroundColor: row.color }} aria-hidden="true" />
+        {open && <span className="map-legend-label">{row.label}</span>}
+      </button>
+    );
+  };
+
+  // Светофор: три огня в тёмном корпусе; выбранный горит, остальные гаснут.
+  // Пурпурная точка пандуса стоит отдельным кружком под ним.
+  const statusChosen = filters.status === 'green' || filters.status === 'yellow' || filters.status === 'red';
   return (
     <div ref={ref} className={`map-legend${open ? ' is-open' : ''}`} role="group" aria-label="Легенда карты">
-      {ROWS.map((row) => {
-        const on = isOn(filters, row.key);
-        return (
-          <button
-            key={row.key}
-            type="button"
-            className={`map-legend-row${on ? ' is-on' : ''}`}
-            aria-pressed={on}
-            aria-label={row.label}
-            data-touch-target="44"
-            onClick={() => toggle(row.key)}
-          >
-            <span className="map-legend-dot" style={{ backgroundColor: row.color }} aria-hidden="true" />
-            {open && <span className="map-legend-label">{row.label}</span>}
-          </button>
-        );
-      })}
+      <div className={`map-legend-light${statusChosen ? ' has-choice' : ''}`}>
+        {ROWS.slice(0, 3).map(renderRow)}
+      </div>
+      <div className="map-legend-ramp">{renderRow(ROWS[3])}</div>
     </div>
   );
 }

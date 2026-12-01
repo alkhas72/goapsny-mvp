@@ -3642,7 +3642,8 @@ body > .nf-viewer {
   z-index: 2000;
 }
 
-/* Светофор слева (Алхас, 1.12): три цвета доступности и пурпурная точка пандуса. */
+/* Светофор слева (Алхас, 1.12): три огня в тёмном корпусе, как настоящий
+   светофор, и отдельный пурпурный кружок приставного пандуса под ним. */
 .map-legend {
   position: absolute;
   left: 14px;
@@ -3651,11 +3652,26 @@ body > .nf-viewer {
   z-index: 10;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.map-legend-light,
+.map-legend-ramp {
+  display: flex;
+  flex-direction: column;
   gap: 2px;
   padding: 5px;
   border-radius: 27px;
-  background: rgba(255, 255, 255, 0.94);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+}
+
+.map-legend-light {
+  background: #1c2530;
+}
+
+.map-legend-ramp {
+  background: rgba(255, 255, 255, 0.96);
 }
 
 .map-legend-row {
@@ -3675,8 +3691,7 @@ body > .nf-viewer {
   cursor: pointer;
 }
 
-.map-legend-row.is-on {
-  background: #16273a;
+.map-legend-light .map-legend-row {
   color: #ffffff;
 }
 
@@ -3685,11 +3700,21 @@ body > .nf-viewer {
   height: 24px;
   flex: none;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.08);
+  transition: opacity 0.2s ease, box-shadow 0.2s ease;
+}
+
+/* Выбран один огонь: он горит, остальные гаснут, как у светофора. */
+.map-legend-light.has-choice .map-legend-row:not(.is-on) .map-legend-dot {
+  opacity: 0.25;
 }
 
 .map-legend-row.is-on .map-legend-dot {
-  box-shadow: 0 0 0 2px #ffffff;
+  box-shadow: 0 0 0 3px #ffffff;
+}
+
+.map-legend-ramp .map-legend-row.is-on {
+  background: #16273a;
+  color: #ffffff;
 }
 
 .map-legend.is-open .map-legend-row {
