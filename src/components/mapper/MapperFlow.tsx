@@ -287,6 +287,9 @@ export function MapperFlow({
   const whatRef = useRef<HTMLElement | null>(null);
   // Заголовок раздела 2: после первого фото экран сам едет к нему.
   const placeHeadRef = useRef<HTMLHeadingElement | null>(null);
+  const entranceHeadRef = useRef<HTMLHeadingElement | null>(null);
+  const insideHeadRef = useRef<HTMLHeadingElement | null>(null);
+  const comfortHeadRef = useRef<HTMLButtonElement | null>(null);
   // Анкета на сейчас: ответ помощника на снимок не затирает уже заполненное.
   const factsRef = useRef<EntranceFacts>(EMPTY_FACTS);
   const amenitiesRef = useRef<Amenities>(EMPTY_AMENITIES);
@@ -473,6 +476,29 @@ export function MapperFlow({
       ) {
         setComfortOpen(true);
       }
+    }
+    // Автопродвижение анкеты вниз по сценарию: как только шаг зафиксирован, едем к следующему.
+    const hasToilet = Boolean(
+      measure.toilet || measure.toiletAccessible || measure.toiletGrabBars || measure.toiletDoorWide || measure.handWash || measure.toiletNote,
+    );
+    const hasInside = Boolean(
+      measure.elevator || measure.accessibleParking || measure.insideSteps || measure.insideDoorsWide,
+    );
+    const hasEntrance =
+      measure.steps != null || measure.stepHeightCm != null || measure.doorWidthCm != null || Boolean(measure.ramp);
+    const hasPlace = Boolean(measure.name || measure.category);
+
+    const nextTarget = hasToilet
+      ? comfortHeadRef.current
+      : hasInside
+        ? comfortHeadRef.current
+        : hasEntrance
+          ? insideHeadRef.current
+          : hasPlace
+            ? entranceHeadRef.current
+            : null;
+    if (nextTarget) {
+      setTimeout(() => nextTarget.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 180);
     }
   };
 
@@ -944,7 +970,7 @@ export function MapperFlow({
             </div>
             <p className="nf-hint">Поставлено по вашему местоположению. Если пин не у входа, перетащите его.</p>
           </section>
-          <Section n={3} title="Вход" />
+          <Section n={3} title="Вход" headRef={entranceHeadRef} />
           <section className="nf-card" aria-label="Доступность">
             <span className="nf-label">
               Доступность {light == null && <em className="nf-tag is-ai">предложено</em>}
@@ -1113,7 +1139,7 @@ export function MapperFlow({
             </div>
           </section>
 
-          <Section n={5} title="В здании" />
+          <Section n={5} title="В здании" headRef={insideHeadRef} />
           <section className="nf-card" aria-label="В здании">
             <span className="nf-label">Ступени внутри</span>
             <Pick
