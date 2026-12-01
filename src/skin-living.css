@@ -2126,3 +2126,89 @@
 [data-skin='living'][data-mood='night'] .maplibregl-ctrl-attrib a {
   color: #e8f1eb;
 }
+
+/* ── 16. Единый ключ прозрачности элементов поверх карты (Алхас, 1.12) ──
+   Все кружки и капсулы поверх карты повторяют полупрозрачную основу светофора
+   (55% тона настроения + размытие фона; ночью var(--stage-glass)). Жёлтая
+   кнопка добавления и активные состояния остаются плотными. */
+[data-skin='living'] .public-top-rail .logo-container,
+[data-skin='living'] .public-top-rail .icon-btn,
+[data-skin='living'] .map-view-toggle:not([aria-expanded='true']),
+[data-skin='living'] .gps-locate-btn:not(.is-active),
+[data-skin='living'] .footer-cabinet-btn,
+[data-skin='living'] .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group,
+[data-skin='living'] .maplibregl-ctrl-bottom-left > .maplibregl-ctrl-attrib {
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+/* День без тона (?tint=white): мягкое светлое стекло вместо плотного белого. */
+[data-skin='living']:not([data-tint]):not([data-mood='night']) .public-top-rail .logo-container,
+[data-skin='living']:not([data-tint]):not([data-mood='night']) .public-top-rail .icon-btn,
+[data-skin='living']:not([data-tint]):not([data-mood='night']) .map-view-toggle:not([aria-expanded='true']),
+[data-skin='living']:not([data-tint]):not([data-mood='night']) .gps-locate-btn:not(.is-active),
+[data-skin='living']:not([data-tint]):not([data-mood='night']) .footer-cabinet-btn,
+[data-skin='living']:not([data-tint]):not([data-mood='night']) .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group,
+[data-skin='living']:not([data-tint]):not([data-mood='night']) .maplibregl-ctrl-bottom-left > .maplibregl-ctrl-attrib:not(.maplibregl-compact-show) {
+  background: rgba(255, 255, 255, 0.58);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.42), 0 8px 22px rgba(22, 24, 23, 0.14);
+}
+
+/* День с тоном настроения: те же 55% тона, что у светофора. */
+[data-skin='living'][data-tint]:not([data-mood='night']) .public-top-rail .logo-container,
+[data-skin='living'][data-tint]:not([data-mood='night']) .map-view-toggle:not([aria-expanded='true']),
+[data-skin='living'][data-tint]:not([data-mood='night']) .gps-locate-btn:not(.is-active),
+[data-skin='living'][data-tint]:not([data-mood='night']) .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group {
+  background: color-mix(in srgb, var(--tint-a) 55%, transparent);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.34), 0 8px 22px rgba(22, 24, 23, 0.14);
+}
+
+[data-skin='living'][data-tint]:not([data-mood='night']) .public-top-rail .public-search-btn {
+  background: color-mix(in srgb, var(--tint-b) 55%, transparent);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.34), 0 8px 22px rgba(22, 24, 23, 0.14);
+}
+
+[data-skin='living'][data-tint]:not([data-mood='night']) .public-top-rail .icon-btn:not(.public-search-btn),
+[data-skin='living'][data-tint]:not([data-mood='night']) .footer-cabinet-btn,
+[data-skin='living'][data-tint]:not([data-mood='night']) .maplibregl-ctrl-bottom-left > .maplibregl-ctrl-attrib:not(.maplibregl-compact-show) {
+  background: color-mix(in srgb, var(--tint-c) 55%, transparent);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.34), 0 8px 22px rgba(22, 24, 23, 0.14);
+}
+
+[data-skin='living']:not([data-mood='night']) .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group button + button {
+  border-top-color: rgba(24, 35, 28, 0.12);
+}
+
+[data-skin='living']:not([data-mood='night']) .maplibregl-ctrl-bottom-left > .maplibregl-ctrl-attrib.maplibregl-compact-show {
+  background: color-mix(in srgb, var(--tint-c, #ffffff) 72%, rgba(255, 255, 255, 0.82));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.4), 0 8px 22px rgba(22, 24, 23, 0.14);
+}
+
+/* Ночь: та же стеклянная основа var(--stage-glass), что у светофора. */
+[data-skin='living'][data-mood='night'] .public-top-rail .logo-container,
+[data-skin='living'][data-mood='night'] .public-top-rail .icon-btn,
+[data-skin='living'][data-mood='night'] .map-view-toggle:not([aria-expanded='true']),
+[data-skin='living'][data-mood='night'] .gps-locate-btn:not(.is-active),
+[data-skin='living'][data-mood='night'] .footer-cabinet-btn,
+[data-skin='living'][data-mood='night'] .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group,
+[data-skin='living'][data-mood='night'] .maplibregl-ctrl-bottom-left > .maplibregl-ctrl-attrib:not(.maplibregl-compact-show) {
+  background: var(--stage-glass);
+  color: var(--stage-ink);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 12px 26px rgba(0, 0, 0, 0.28);
+}
+
+[data-skin='living'][data-mood='night'] .maplibregl-ctrl-bottom-left > .maplibregl-ctrl-attrib.maplibregl-compact-show {
+  background: rgba(22, 33, 27, 0.72);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14), 0 12px 26px rgba(0, 0, 0, 0.32);
+}
+
+/* Тонкая световая кромка на светофоре в тон остальным кнопкам. */
+[data-skin='living']:not([data-mood='night']) .map-legend-light,
+[data-skin='living']:not([data-mood='night']) .map-legend-ramp {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.34), 0 12px 26px rgba(22, 24, 23, 0.16);
+}
+
+[data-skin='living'][data-mood='night'] .map-legend-light,
+[data-skin='living'][data-mood='night'] .map-legend-ramp {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 12px 26px rgba(0, 0, 0, 0.28);
+}
