@@ -2274,9 +2274,7 @@ button.logo-container {
   margin: 0;
   padding: 5px 11px;
   border-radius: 999px;
-  background: rgba(11, 15, 13, 0.56);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(11, 15, 13, 0.72);
   font-size: 12px;
   font-weight: 700;
 }
@@ -2285,9 +2283,7 @@ button.logo-container {
   margin: 0;
   padding: 5px 10px;
   border-radius: 999px;
-  background: rgba(24, 179, 102, 0.78);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(24, 179, 102, 0.88);
   font-size: 12px;
   font-weight: 600;
   max-width: 100%;
@@ -2335,9 +2331,7 @@ button.logo-container {
   padding: 0 14px;
   border: 0;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.22);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: rgba(11, 15, 13, 0.68);
   color: #FFFFFF;
   font-size: 13px;
   font-weight: 600;

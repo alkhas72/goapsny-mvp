@@ -18,8 +18,10 @@ export const LIVE_WS_URL =
 export const MIC_RATE = 16000;
 export const SPEAKER_RATE = 24000;
 /** Кадр камеры не чаще одного в секунду (предел сервиса). */
-const FRAME_INTERVAL_MS = 1000;
-const FRAME_MAX_SIDE = 768;
+const FRAME_INTERVAL_MS = 1500;
+const FRAME_MAX_SIDE = 512;
+const MAX_WS_BUFFERED = 256 * 1024;
+const MEDIA_TIMEOUT_MS = 12_000;
 /** Если сервер не прислал ничего после настройки, начинаем сами. */
 const READY_FALLBACK_MS = 3000;
 
@@ -357,14 +359,29 @@ export async function startLive(
   const audioContext = primed ?? new (Ctor as AudioContextCtor)();
   void audioContext.resume().catch(() => undefined);
 
+  // Останавливаем синтез речи браузера, чтобы iOS mediaserverd не конфликтовал с микрофоном.
+  if (typeof window !== 'undefined' && typeof window.speechSynthesis !== 'undefined') {
+    try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
+  }
+
   let stream: MediaStream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
+    const mediaPromise = navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 },
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } },
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 15, max: 20 } },
     });
-  } catch {
+    stream = await new Promise<MediaStream>((resolve, reject) => {
+      const timer = window.setTimeout(() => reject(new Error('timeout')), MEDIA_TIMEOUT_MS);
+      mediaPromise.then(
+        (s) => { window.clearTimeout(timer); resolve(s); },
+        (e) => { window.clearTimeout(timer); reject(e); },
+      );
+    });
+  } catch (err) {
     void audioContext.close().catch(() => undefined);
+    if (err instanceof Error && err.message === 'timeout') {
+      throw new Error('Камера и микрофон не ответили вовремя. Закройте другие вкладки с камерой и попробуйте снова.');
+    }
     throw new Error('Нет доступа к микрофону и камере. Разрешите их в настройках браузера.');
   }
   video.srcObject = stream;
@@ -379,8 +396,10 @@ export async function startLive(
   let playAt = 0;
   const playing = new Set<AudioBufferSourceNode>();
   const socket = new WebSocket(`${LIVE_WS_URL}?access_token=${encodeURIComponent(token)}`);
-  const send = (message: unknown) => {
-    if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+  const send = (message: unknown, droppable = false) => {
+    if (socket.readyState !== WebSocket.OPEN) return;
+    if (droppable && socket.bufferedAmount > MAX_WS_BUFFERED) return;
+    socket.send(JSON.stringify(message));
   };
 
   const source = audioContext.createMediaStreamSource(stream);
@@ -391,7 +410,7 @@ export async function startLive(
   processor.onaudioprocess = (event) => {
     if (!ready || stopped) return;
     const pcm = floatToPcm16(downsample(event.inputBuffer.getChannelData(0), audioContext.sampleRate));
-    send({ realtimeInput: { audio: { data: bytesToBase64(pcm), mimeType: `audio/pcm;rate=${MIC_RATE}` } } });
+    send({ realtimeInput: { audio: { data: bytesToBase64(pcm), mimeType: `audio/pcm;rate=${MIC_RATE}` } } }, true);
   };
   source.connect(processor);
   processor.connect(silent);
@@ -407,7 +426,7 @@ export async function startLive(
     if (!context) return;
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
     const data = canvas.toDataURL('image/jpeg', 0.6).split(',')[1];
-    if (data) send({ realtimeInput: { video: { data, mimeType: 'image/jpeg' } } });
+    if (data) send({ realtimeInput: { video: { data, mimeType: 'image/jpeg' } } }, true);
   }, FRAME_INTERVAL_MS);
 
   const hush = () => {

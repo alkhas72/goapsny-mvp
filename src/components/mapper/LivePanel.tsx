@@ -60,6 +60,7 @@ export const LivePanel = forwardRef<LivePanelHandle, LivePanelProps>(function Li
   const logRef = useRef<HTMLDivElement | null>(null);
   // Закрыли, пока шло соединение: сессию, которая откроется позже, надо сразу остановить.
   const wantedRef = useRef(false);
+  const primedRef = useRef<AudioContext | null>(null);
 
   const on = state === 'connecting' || state === 'listening';
   const shown = on || error != null;
@@ -79,6 +80,8 @@ export const LivePanel = forwardRef<LivePanelHandle, LivePanelProps>(function Li
 
   const end = () => {
     wantedRef.current = false;
+    void primedRef.current?.close().catch(() => undefined);
+    primedRef.current = null;
     sessionRef.current?.stop();
     sessionRef.current = null;
     setState(null);
@@ -89,6 +92,7 @@ export const LivePanel = forwardRef<LivePanelHandle, LivePanelProps>(function Li
     if (on || !videoRef.current) return;
     // Звук готовим прямо в нажатии: после ожидания токена браузер его уже не даст.
     const audio = primeLiveAudio();
+    primedRef.current = audio;
     wantedRef.current = true;
     setError(null);
     setLines([]);
@@ -132,8 +136,10 @@ export const LivePanel = forwardRef<LivePanelHandle, LivePanelProps>(function Li
         session.stop();
         return;
       }
+      primedRef.current = null;
       sessionRef.current = session;
     } catch (failure) {
+      primedRef.current = null;
       void audio?.close().catch(() => undefined);
       setState(null);
       setError(failure instanceof Error && failure.name === 'Error' ? failure.message : assistantErrorText(failure));
