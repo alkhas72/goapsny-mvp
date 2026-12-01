@@ -219,10 +219,13 @@ export function MapLibreMap({
   const [locateHelp, setLocateHelp] = useState<LocationHelp | null>(null);
   const [userLocationActive, setUserLocationActive] = useState(false);
   const [look, setLook] = useState<MapLook>(readLook);
+  // Мини-карта точки места всегда плоская: в маленьком окне пин ставить
+  // точнее сверху (Алхас, 1.12).
+  const threeD = dragMode ? false : look.threeD;
   const styleOptions = {
     palette: look.palette,
     preset: look.preset ?? undefined,
-    threeD: look.threeD,
+    threeD,
   };
   const updateLook = (patch: Partial<MapLook>) => {
     setLook((prev) => {
@@ -239,8 +242,8 @@ export function MapLibreMap({
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: getVectorStyle(theme, styleOptions),
-      pitch: look.threeD ? PITCH_3D : 0,
-      maxPitch: 70,
+      pitch: threeD ? PITCH_3D : 0,
+      maxPitch: dragMode ? 0 : 70,
       center: [SUKHUM_CENTER.lng, SUKHUM_CENTER.lat],
       zoom: DEFAULT_MAP_ZOOM,
       attributionControl: false,
@@ -319,7 +322,7 @@ export function MapLibreMap({
     if (!map) return;
     map.setStyle(getVectorStyle(theme, styleOptions));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- styleOptions is derived from look
-  }, [theme, look.palette, look.preset, look.threeD]);
+  }, [theme, look.palette, look.preset, threeD]);
 
   // 3D view tilts the camera; 2D returns it flat. The initial pitch is set
   // at construction, so only react to the user's toggle.
@@ -331,8 +334,8 @@ export function MapLibreMap({
       pitchReadyRef.current = true;
       return;
     }
-    map.easeTo({ pitch: look.threeD ? PITCH_3D : 0, duration: 600 });
-  }, [look.threeD]);
+    map.easeTo({ pitch: threeD ? PITCH_3D : 0, duration: 600 });
+  }, [threeD]);
 
   // 3. Render POI markers (skipped while a draft pin is being placed).
   useEffect(() => {
@@ -445,6 +448,13 @@ export function MapLibreMap({
         ? await getBrowserLocation()
         : await telegram.getUserLocation();
 
+      // На мини-карте места кнопка переносит пин туда, где человек стоит.
+      if (dragMode) {
+        map.flyTo({ center: [pos.lng, pos.lat], zoom: Math.max(map.getZoom(), DRAFT_ZOOM), essential: true });
+        draggableMarkerRef.current?.setLngLat([pos.lng, pos.lat]);
+        dragMode.onChange(pos.lat, pos.lng);
+        return;
+      }
       // A precise live fix overrides the default Abkhazia bounds.
       map.flyTo({ center: [pos.lng, pos.lat], zoom: SELECTED_ZOOM, essential: true });
 
@@ -480,7 +490,7 @@ export function MapLibreMap({
           onThreeD={(threeD) => updateLook({ threeD })}
         />
       )}
-      {!dragMode && (
+      {(
         <button
           type="button"
           className={`gps-locate-btn ${locating ? 'locating' : ''} ${userLocationActive ? 'is-active' : ''}`}
@@ -497,7 +507,7 @@ export function MapLibreMap({
           </svg>
         </button>
       )}
-      {!dragMode && locateHelp && (
+      {locateHelp && (
         <div className="gps-locate-note" role="status">
           <button type="button" className="gps-locate-note-close" aria-label="Закрыть" onClick={() => setLocateHelp(null)}>
             ×

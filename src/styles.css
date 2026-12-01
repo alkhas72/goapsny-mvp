@@ -2926,6 +2926,16 @@ select.nf-input,
   display: none;
 }
 
+/* Мини-карта места: «где я» над масштабом, в том же столбике (Алхас, 1.12). */
+.nf-card .nf-map .gps-locate-btn,
+[data-skin='living'] .nf-card .nf-map .gps-locate-btn {
+  top: 10px;
+  right: 14px;
+  bottom: auto;
+  width: 44px;
+  height: 44px;
+}
+
 /* В карточке проверки карта только показывает точку: настройки вида и «где я» не нужны. */
 .mq-map .map-view-controls,
 .mq-map .gps-locate-btn {

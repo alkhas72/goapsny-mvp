@@ -890,6 +890,7 @@ export function MapperFlow({
                   places={[]}
                   selectedPlaceId={null}
                   theme={theme}
+                  useBrowserGeolocation
                   dragMode={{ lat: point.lat, lng: point.lng, onChange: (lat, lng) => setPoint({ lat, lng }) }}
                 />
               ) : (
