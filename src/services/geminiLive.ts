@@ -18,8 +18,8 @@ export const LIVE_WS_URL =
 export const MIC_RATE = 16000;
 export const SPEAKER_RATE = 24000;
 /** Кадр камеры не чаще одного в секунду (предел сервиса). */
-const FRAME_INTERVAL_MS = 1500;
-const FRAME_MAX_SIDE = 512;
+const FRAME_INTERVAL_MS = 2000;
+const FRAME_MAX_SIDE = 480;
 const MAX_WS_BUFFERED = 256 * 1024;
 const MEDIA_TIMEOUT_MS = 12_000;
 /** Если сервер не прислал ничего после настройки, начинаем сами. */
@@ -344,6 +344,87 @@ export function primeLiveAudio(): AudioContext | null {
  * камеру и звук только по действию человека. `primed` это звук, приготовленный
  * в самом нажатии через primeLiveAudio.
  */
+/**
+ * Встроенный AudioWorklet: понижает частоту микрофона до 16 кГц и режет на
+ * 16-битный PCM порциями ~250 мс в отдельном аудио-потоке, не тормозя UI на iPhone.
+ */
+const WORKLET_SRC = `
+class Pcm16Worklet extends AudioWorkletProcessor {
+  constructor(opts) {
+    super();
+    this.targetRate = (opts && opts.processorOptions && opts.processorOptions.targetRate) || 16000;
+    this.ratio = sampleRate / this.targetRate;
+    this.chunkSamples = Math.round(this.targetRate * 0.25);
+    this.out = new Int16Array(this.chunkSamples);
+    this.outIdx = 0;
+    this.phase = 0;
+  }
+  process(inputs) {
+    const ch = inputs[0] && inputs[0][0];
+    if (!ch) return true;
+    for (let i = 0; i < ch.length; i++) {
+      this.phase += 1;
+      if (this.phase >= this.ratio) {
+        this.phase -= this.ratio;
+        const s = Math.max(-1, Math.min(1, ch[i]));
+        this.out[this.outIdx++] = s < 0 ? s * 0x8000 : s * 0x7fff;
+        if (this.outIdx >= this.chunkSamples) {
+          const copy = this.out.slice(0);
+          this.port.postMessage(copy.buffer, [copy.buffer]);
+          this.outIdx = 0;
+        }
+      }
+    }
+    return true;
+  }
+}
+registerProcessor('goapsny-pcm16', Pcm16Worklet);
+`;
+
+async function attachMicCapture(
+  audioContext: AudioContext,
+  source: MediaStreamAudioSourceNode,
+  onPcm: (pcm: Uint8Array) => void,
+): Promise<() => void> {
+  if (audioContext.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
+    const blobUrl = URL.createObjectURL(new Blob([WORKLET_SRC], { type: 'application/javascript' }));
+    try {
+      await audioContext.audioWorklet.addModule(blobUrl);
+      const node = new AudioWorkletNode(audioContext, 'goapsny-pcm16', {
+        numberOfInputs: 1,
+        numberOfOutputs: 0,
+        processorOptions: { targetRate: MIC_RATE },
+      });
+      node.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
+        if (event.data instanceof ArrayBuffer) onPcm(new Uint8Array(event.data));
+      };
+      source.connect(node);
+      return () => {
+        node.port.onmessage = null;
+        try { source.disconnect(node); node.disconnect(); } catch { /* ignore */ }
+        URL.revokeObjectURL(blobUrl);
+      };
+    } catch {
+      URL.revokeObjectURL(blobUrl);
+    }
+  }
+  // Запасной путь, если AudioWorklet недоступен: крупный буфер 16384 (~340 мс).
+  const processor = audioContext.createScriptProcessor(16384, 1, 1);
+  const silent = audioContext.createGain();
+  silent.gain.value = 0;
+  processor.onaudioprocess = (event) => {
+    const pcm = floatToPcm16(downsample(event.inputBuffer.getChannelData(0), audioContext.sampleRate));
+    onPcm(pcm);
+  };
+  source.connect(processor);
+  processor.connect(silent);
+  silent.connect(audioContext.destination);
+  return () => {
+    processor.onaudioprocess = null;
+    try { source.disconnect(); processor.disconnect(); silent.disconnect(); } catch { /* ignore */ }
+  };
+}
+
 export async function startLive(
   token: string,
   model: string,
@@ -403,30 +484,35 @@ export async function startLive(
   };
 
   const source = audioContext.createMediaStreamSource(stream);
-  // ScriptProcessor устарел, но работает в Safari на iPhone без отдельного файла-обработчика.
-  const processor = audioContext.createScriptProcessor(4096, 1, 1);
-  const silent = audioContext.createGain();
-  silent.gain.value = 0;
-  processor.onaudioprocess = (event) => {
+  const detachMic = await attachMicCapture(audioContext, source, (pcm) => {
     if (!ready || stopped) return;
-    const pcm = floatToPcm16(downsample(event.inputBuffer.getChannelData(0), audioContext.sampleRate));
     send({ realtimeInput: { audio: { data: bytesToBase64(pcm), mimeType: `audio/pcm;rate=${MIC_RATE}` } } }, true);
-  };
-  source.connect(processor);
-  processor.connect(silent);
-  silent.connect(audioContext.destination);
+  });
 
   const canvas = document.createElement('canvas');
+  let encodingFrame = false;
   const frameTimer = window.setInterval(() => {
-    if (!ready || stopped || !video.videoWidth) return;
+    if (!ready || stopped || encodingFrame || !video.videoWidth) return;
+    if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > MAX_WS_BUFFERED) return;
     const scale = Math.min(1, FRAME_MAX_SIDE / Math.max(video.videoWidth, video.videoHeight));
     canvas.width = Math.round(video.videoWidth * scale);
     canvas.height = Math.round(video.videoHeight * scale);
     const context = canvas.getContext('2d');
     if (!context) return;
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const data = canvas.toDataURL('image/jpeg', 0.6).split(',')[1];
-    if (data) send({ realtimeInput: { video: { data, mimeType: 'image/jpeg' } } }, true);
+    encodingFrame = true;
+    canvas.toBlob(
+      (blob) => {
+        encodingFrame = false;
+        if (!blob || stopped || !ready) return;
+        void blob.arrayBuffer().then((buf) => {
+          if (stopped || !ready) return;
+          send({ realtimeInput: { video: { data: bytesToBase64(new Uint8Array(buf)), mimeType: 'image/jpeg' } } }, true);
+        });
+      },
+      'image/jpeg',
+      0.55,
+    );
   }, FRAME_INTERVAL_MS);
 
   const hush = () => {
@@ -463,14 +549,7 @@ export async function startLive(
     window.clearInterval(frameTimer);
     window.clearTimeout(readyTimer);
     hush();
-    processor.onaudioprocess = null;
-    try {
-      source.disconnect();
-      processor.disconnect();
-      silent.disconnect();
-    } catch {
-      // Узлы уже отключены.
-    }
+    detachMic();
     stream.getTracks().forEach((track) => track.stop());
     video.srcObject = null;
     if (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING) socket.close(1000);
