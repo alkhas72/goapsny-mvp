@@ -2075,3 +2075,14 @@
 [data-skin='living'] .map-legend-light .map-legend-row {
   color: var(--stage-ink);
 }
+
+/* Корпус светофора тем же цветом, что кнопки рядом (тинт настроения). */
+[data-skin='living'] .map-legend-light {
+  background: rgba(255, 255, 255, 0.86);
+}
+[data-skin='living'][data-tint]:not([data-mood='night']) .map-legend-light {
+  background: var(--tint-c);
+}
+[data-skin='living'][data-mood='night'] .map-legend-light {
+  background: rgba(22, 33, 27, 0.86);
+}
