@@ -194,7 +194,6 @@ export function PublicAddSheet({ open, theme, onClose, onSubmitted }: PublicAddS
         {step === 1 && (
           <>
             <h2 className="wizard-title">Шаг 1: Фото входа</h2>
-            <p className="wizard-sub">Без фото объект не публикуется.</p>
             <label className={`photo-uploader ${photoUrl ? 'has-photo' : ''}`}>
               <input
                 type="file"
