@@ -3656,22 +3656,25 @@ body > .nf-viewer {
   gap: 12px;
 }
 
-.map-legend-light,
-.map-legend-ramp {
+.map-legend-light {
   display: flex;
   flex-direction: column;
   gap: 2px;
   padding: 5px;
   border-radius: 27px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
 }
 
-.map-legend-light {
-  background: #1c2530;
+/* Пурпурная точка стоит сама по себе, без подложки (Алхас, 1.12). */
+.map-legend-ramp .map-legend-row {
+  padding: 0 7px;
 }
 
-.map-legend-ramp {
-  background: rgba(255, 255, 255, 0.96);
+.map-legend-ramp .map-legend-dot {
+  width: 30px;
+  height: 30px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
 }
 
 .map-legend-row {
@@ -3691,10 +3694,6 @@ body > .nf-viewer {
   cursor: pointer;
 }
 
-.map-legend-light .map-legend-row {
-  color: #ffffff;
-}
-
 .map-legend-dot {
   width: 24px;
   height: 24px;
@@ -3708,13 +3707,18 @@ body > .nf-viewer {
   opacity: 0.25;
 }
 
-.map-legend-row.is-on .map-legend-dot {
+.map-legend-light .map-legend-row.is-on .map-legend-dot {
   box-shadow: 0 0 0 3px #ffffff;
 }
 
-.map-legend-ramp .map-legend-row.is-on {
-  background: #16273a;
-  color: #ffffff;
+.map-legend-ramp .map-legend-row.is-on .map-legend-dot {
+  transform: scale(1.2);
+}
+
+.map-legend-ramp .map-legend-label {
+  padding: 4px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.94);
 }
 
 .map-legend.is-open .map-legend-row {
