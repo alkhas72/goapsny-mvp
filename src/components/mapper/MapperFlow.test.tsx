@@ -351,8 +351,9 @@ describe('MapperFlow: отправка на проверку', () => {
     expect(screen.queryByRole('group', { name: 'Туалет' })).toBeNull();
     expect(screen.queryByText(/Шаг \d из/)).toBeNull();
     await openComfort(user);
-    // Пока туалет не отмечен, фото и описание не спрашиваем.
+    // Пока туалет не отмечен, фото и описание не спрашиваем, а доступность видна сразу.
     expect(screen.queryByLabelText(/Описание/)).toBeNull();
+    expect(screen.getByRole('group', { name: 'Доступен на коляске' })).toBeTruthy();
     await user.click(within(screen.getByRole('group', { name: 'Туалет' })).getByRole('button', { name: 'Есть' }));
     await user.click(
       within(screen.getByRole('group', { name: 'Доступен на коляске' })).getByRole('button', { name: 'Частично' }),
@@ -362,9 +363,14 @@ describe('MapperFlow: отправка на проверку', () => {
     await screen.findByAltText('Фото туалета 1');
     await user.type(screen.getByLabelText(/Описание/), 'Узкая дверь');
     await user.click(within(screen.getByRole('group', { name: 'Можно помыть руки' })).getByRole('button', { name: 'Да' }));
-    await user.click(
-      within(screen.getByRole('group', { name: 'Парковка для людей с инвалидностью' })).getByRole('button', { name: 'Нет' }),
-    );
+    // Парковка стоит во входе (Алхас, 1.12), навигация там же; ступени и двери — в здании.
+    const yes = (name: string, answer = 'Да') =>
+      user.click(within(screen.getByRole('group', { name })).getByRole('button', { name: answer }));
+    await yes('Парковка для людей с инвалидностью', 'Нет');
+    await yes('Навигация');
+    await yes('Ступени внутри', 'Нет');
+    await yes('Двери внутри от 80 см');
+    await yes('Поручни', 'Нет');
     // Лифт отметили и сняли отметку: ответа нет.
     const elevator = within(screen.getByRole('group', { name: 'Лифт между этажами' }));
     await user.click(elevator.getByRole('button', { name: 'Да' }));
@@ -380,6 +386,10 @@ describe('MapperFlow: отправка на проверку', () => {
       handWash: 'yes',
       accessibleParking: 'no',
       elevator: 'unknown',
+      navigation: 'yes',
+      insideSteps: 'no',
+      insideDoorsWide: 'yes',
+      toiletGrabBars: 'no',
     });
     expect(sent.toiletPhotos).toHaveLength(1);
     expect(await sent.toiletPhotos![0].text()).toBe('wc');

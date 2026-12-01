@@ -418,4 +418,47 @@ describe('submitMapperPlace', () => {
       expect(remove).toHaveBeenCalledWith([`${UUID_A}/facade.jpg`, `${UUID_A}/extra-1.jpg`, `${UUID_A}/extra-2.jpg`]);
     });
   });
+
+  describe('навигация, ступени и двери внутри, поручни (миграция 1.12)', () => {
+    const unknownSignature = { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } };
+    const MORE: SubmitMapperPlaceInput = {
+      ...INPUT,
+      address: 'Сухум, улица Лакоба, 22',
+      navigation: 'yes',
+      insideSteps: 'no',
+      insideDoorsWide: 'unknown',
+      toilet: 'yes',
+      toiletGrabBars: 'no',
+    };
+
+    it('ответы уходят одним объектом p_more, пропущенные не шлются', async () => {
+      const { options, rpc } = fakeClient();
+      const result = await submitMapperPlace(MORE, options);
+
+      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(rpc.mock.calls[0][1]).toMatchObject({
+        p_address: 'Сухум, улица Лакоба, 22',
+        p_more: { navigation: 'yes', inside_steps: 'no', toilet_grab_bars: 'no' },
+      });
+      expect((rpc.mock.calls[0][1] as { p_more: object }).p_more).not.toHaveProperty('inside_doors_wide');
+      expect(result).toMatchObject({ moreSaved: true, addressSaved: true });
+    });
+
+    it('без туалета поручни не уходят', async () => {
+      const { options, rpc } = fakeClient();
+      await submitMapperPlace({ ...INPUT, toiletGrabBars: 'yes' }, options);
+      expect(rpc.mock.calls[0][1]).not.toHaveProperty('p_more');
+    });
+
+    it('база без миграции 1.12: карточка уходит набором 30.11 с адресом, потеря ответов названа', async () => {
+      const { options, rpc } = fakeClient();
+      rpc.mockResolvedValueOnce(unknownSignature).mockResolvedValueOnce({ data: ROW, error: null });
+      const result = await submitMapperPlace(MORE, options);
+
+      expect(rpc).toHaveBeenCalledTimes(2);
+      expect(rpc.mock.calls[1][1]).not.toHaveProperty('p_more');
+      expect(rpc.mock.calls[1][1]).toMatchObject({ p_address: 'Сухум, улица Лакоба, 22' });
+      expect(result).toMatchObject({ moreSaved: false, addressSaved: true });
+    });
+  });
 });

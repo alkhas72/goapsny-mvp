@@ -118,6 +118,14 @@ export interface Amenities {
   accessibleParking: YesNoUnknown;
   /** An elevator between floors; a platform lift at the entrance is a ramp type. */
   elevator: YesNoUnknown;
+  /** Signs or tactile guidance on the way in (section «Вход»). */
+  navigation: YesNoUnknown;
+  /** Steps inside the building, past the entrance. */
+  insideSteps: YesNoUnknown;
+  /** Inside doorways at least 80 cm wide. */
+  insideDoorsWide: YesNoUnknown;
+  /** Grab bars in the toilet. */
+  toiletGrabBars: YesNoUnknown;
 }
 
 export const EMPTY_AMENITIES: Amenities = {
@@ -127,6 +135,10 @@ export const EMPTY_AMENITIES: Amenities = {
   handWash: 'unknown',
   accessibleParking: 'unknown',
   elevator: 'unknown',
+  navigation: 'unknown',
+  insideSteps: 'unknown',
+  insideDoorsWide: 'unknown',
+  toiletGrabBars: 'unknown',
 };
 
 export const MAX_TOILET_PHOTOS = 2;
@@ -138,7 +150,11 @@ export function amenitiesTouched(a: Amenities, photos: number): boolean {
     a.toilet !== 'unknown' ||
     a.handWash !== 'unknown' ||
     a.accessibleParking !== 'unknown' ||
-    a.elevator !== 'unknown'
+    a.elevator !== 'unknown' ||
+    a.navigation !== 'unknown' ||
+    a.insideSteps !== 'unknown' ||
+    a.insideDoorsWide !== 'unknown' ||
+    a.toiletGrabBars !== 'unknown'
   );
 }
 

@@ -72,6 +72,10 @@ const NO_AMENITIES = {
   toiletNote: null,
   handWash: 'unknown',
   accessibleParking: 'unknown',
+  navigation: 'unknown',
+  insideSteps: 'unknown',
+  insideDoorsWide: 'unknown',
+  toiletGrabBars: 'unknown',
   elevator: 'unknown',
   addressSource: null,
 };

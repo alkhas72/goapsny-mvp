@@ -93,6 +93,27 @@ export interface SubmitMapperPlaceInput {
   addressSource?: AddressSource | null;
   /** До четырёх фото кроме входа, уже приведённые к JPEG. */
   extraPhotos?: Blob[];
+  /** Навигация на пути ко входу (указатели, тактильная плитка). */
+  navigation?: YesNoUnknown;
+  /** Ступени внутри здания. */
+  insideSteps?: YesNoUnknown;
+  /** Двери внутри шириной от 80 см. */
+  insideDoorsWide?: YesNoUnknown;
+  /** Поручни в туалете. */
+  toiletGrabBars?: YesNoUnknown;
+}
+
+/** Ответы, которые понимает только функция после миграции 1.12, ключами details.mapper. */
+export function moreAnswers(input: SubmitMapperPlaceInput): Record<string, 'yes' | 'no'> | null {
+  const more: Record<string, 'yes' | 'no'> = {};
+  const put = (key: string, value: YesNoUnknown | undefined) => {
+    if (value === 'yes' || value === 'no') more[key] = value;
+  };
+  put('navigation', input.navigation);
+  put('inside_steps', input.insideSteps);
+  put('inside_doors_wide', input.insideDoorsWide);
+  if (input.toilet === 'yes') put('toilet_grab_bars', input.toiletGrabBars);
+  return Object.keys(more).length > 0 ? more : null;
 }
 
 /** Сколько знаков замечания о входе принимает сервер. */
@@ -114,6 +135,8 @@ export interface SubmitMapperPlaceResult {
   addressSaved: boolean;
   /** Сколько дополнительных фото легло в карточку (может быть меньше снятых). */
   extraPhotosSaved: number;
+  /** Легли ли навигация, ступени и двери внутри, поручни: база без миграции 1.12 их не примет. */
+  moreSaved: boolean;
 }
 
 export interface SubmitMapperPlaceOptions {
@@ -276,20 +299,21 @@ export async function submitMapperPlace(
   // От полного набора к прежним: база может ещё не знать новых параметров
   // (миграции 25.11 и 30.11 не применены). Карточка уходит тем набором,
   // который база понимает, чтобы объект не потерялся.
-  // Уровни: 2 — с адресом, замечанием и дополнительными фото (30.11);
+  // Уровни: 3 — с навигацией, ступенями и дверями внутри, поручнями (1.12);
+  // 2 — с адресом, замечанием и дополнительными фото (30.11);
   // 1 — с сантиметрами, туалетом и отметками (25.11); 0 — первая версия.
-  const attempts: { params: Record<string, unknown>; level: 0 | 1 | 2 }[] = [];
-  if (entranceNote || address || extraPaths.length > 0) {
-    attempts.push({
-      params: {
-        ...extendedParams,
-        p_entrance_notes: entranceNote,
-        p_address: address,
-        p_address_source: address ? (input.addressSource ?? 'person') : null,
-        p_extra_photos: extraPaths.length,
-      },
-      level: 2,
-    });
+  const attempts: { params: Record<string, unknown>; level: 0 | 1 | 2 | 3 }[] = [];
+  const more = moreAnswers(input);
+  const notesParams = {
+    ...extendedParams,
+    p_entrance_notes: entranceNote,
+    p_address: address,
+    p_address_source: address ? (input.addressSource ?? 'person') : null,
+    p_extra_photos: extraPaths.length,
+  };
+  if (more) attempts.push({ params: { ...notesParams, p_more: more }, level: 3 });
+  if (more || entranceNote || address || extraPaths.length > 0) {
+    attempts.push({ params: notesParams, level: 2 });
   }
   if (hasExtendedFacts(input, toiletPaths.length)) attempts.push({ params: extendedParams, level: 1 });
   attempts.push({ params: legacyParams, level: 0 });
@@ -298,6 +322,7 @@ export async function submitMapperPlace(
   let extraPhotosSaved = extraPaths.length;
   let entranceNoteSaved = false;
   let addressSaved = false;
+  let moreSaved = false;
   let rpcResult: unknown;
   for (const [index, attempt] of attempts.entries()) {
     if (attempt.level < 2 && extraPaths.length > 0) {
@@ -313,8 +338,9 @@ export async function submitMapperPlace(
       toiletPhotosSaved = 0;
     }
     rpcResult = await supabase.rpc(SUBMIT_MAPPER_PLACE_RPC, attempt.params);
-    entranceNoteSaved = attempt.level === 2 && !!entranceNote;
-    addressSaved = attempt.level === 2 && !!address;
+    entranceNoteSaved = attempt.level >= 2 && !!entranceNote;
+    addressSaved = attempt.level >= 2 && !!address;
+    moreSaved = attempt.level === 3;
     const last = index === attempts.length - 1;
     if (last || !isUnknownSignature((rpcResult as { error?: unknown }).error)) break;
   }
@@ -339,5 +365,6 @@ export async function submitMapperPlace(
     entranceNoteSaved,
     addressSaved,
     extraPhotosSaved,
+    moreSaved,
   };
 }

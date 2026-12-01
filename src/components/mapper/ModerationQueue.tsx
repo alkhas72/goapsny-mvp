@@ -290,6 +290,12 @@ export function ModerationQueue({
                   </dd>
                 </div>
               )}
+              {card.facts.toiletGrabBars !== 'unknown' && (
+                <div>
+                  <dt>Поручни в туалете</dt>
+                  <dd>{ANSWER[card.facts.toiletGrabBars]}</dd>
+                </div>
+              )}
               {card.facts.handWash !== 'unknown' && (
                 <div>
                   <dt>Можно помыть руки</dt>
@@ -300,6 +306,24 @@ export function ModerationQueue({
                 <div>
                   <dt>Парковка для людей с инвалидностью</dt>
                   <dd>{ANSWER[card.facts.accessibleParking]}</dd>
+                </div>
+              )}
+              {card.facts.navigation !== 'unknown' && (
+                <div>
+                  <dt>Навигация</dt>
+                  <dd>{ANSWER[card.facts.navigation]}</dd>
+                </div>
+              )}
+              {card.facts.insideSteps !== 'unknown' && (
+                <div>
+                  <dt>Ступени внутри</dt>
+                  <dd>{ANSWER[card.facts.insideSteps]}</dd>
+                </div>
+              )}
+              {card.facts.insideDoorsWide !== 'unknown' && (
+                <div>
+                  <dt>Двери внутри от 80 см</dt>
+                  <dd>{ANSWER[card.facts.insideDoorsWide]}</dd>
                 </div>
               )}
               {card.facts.elevator !== 'unknown' && (

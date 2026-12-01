@@ -21,6 +21,7 @@ import {
   submitMapperPlace,
   type SubmitMapperPlaceInput,
   type SubmitMapperPlaceResult,
+  moreAnswers,
 } from '../../services/submit-mapper-place';
 import { canWait, getMapperOutbox, isOffline, outboxReason, type MapperOutbox, type OutboxReason } from '../../services/mapper-outbox';
 import { SubmitPlaceError } from '../../services/submit-place';
@@ -28,7 +29,6 @@ import { getBrowserLocation } from '../../utils/location';
 import { holdPhotoInMemory, prepareFacadePhoto } from '../../utils/photo';
 import { MapLibreMap } from '../map/MapLibreMap';
 import {
-  amenitiesTouched,
   DOOR_WIDTH_RANGE,
   doorWideOf,
   EMPTY_AMENITIES,
@@ -270,6 +270,7 @@ export function MapperFlow({
   // И с дополнительными фото: сколько из снятых не легло в карточку.
   const [photosLost, setPhotosLost] = useState(0);
   const [addressLost, setAddressLost] = useState(false);
+  const [moreLost, setMoreLost] = useState(false);
   const cameraRef = useRef<HTMLInputElement | null>(null);
   const galleryRef = useRef<HTMLInputElement | null>(null);
   const toiletRef = useRef<HTMLInputElement | null>(null);
@@ -462,6 +463,10 @@ export function MapperFlow({
     if (amenities.handWash !== 'unknown') shown.hand_wash = amenities.handWash;
     if (amenities.accessibleParking !== 'unknown') shown.accessible_parking = amenities.accessibleParking;
     if (amenities.elevator !== 'unknown') shown.elevator = amenities.elevator;
+    if (amenities.navigation !== 'unknown') shown.navigation = amenities.navigation;
+    if (amenities.insideSteps !== 'unknown') shown.inside_steps = amenities.insideSteps;
+    if (amenities.insideDoorsWide !== 'unknown') shown.inside_doors_wide = amenities.insideDoorsWide;
+    if (amenities.toiletGrabBars !== 'unknown') shown.toilet_grab_bars = amenities.toiletGrabBars;
     return shown;
   }, [facts, chosen, amenities, address]);
 
@@ -618,7 +623,6 @@ export function MapperFlow({
   };
 
   const hasToiletPhotos = amenities.toilet === 'yes' ? toiletPhotos.length : 0;
-  const comfortFilled = amenitiesTouched(amenities, hasToiletPhotos);
   // Название не обязательно: без него карточка уходит под типом или категорией.
   const sendName = facts.name.trim() || facts.subtype || category?.ru || '';
 
@@ -686,6 +690,10 @@ export function MapperFlow({
         handWash: amenities.handWash,
         accessibleParking: amenities.accessibleParking,
         elevator: amenities.elevator,
+        navigation: amenities.navigation,
+        insideSteps: amenities.insideSteps,
+        insideDoorsWide: amenities.insideDoorsWide,
+        toiletGrabBars: amenities.toilet === 'yes' ? amenities.toiletGrabBars : 'unknown',
         entranceNote: entranceNote.trim() || null,
         address: address.trim() || null,
         // Подсказанный картой адрес остаётся предположением и для проверяющего.
@@ -699,6 +707,7 @@ export function MapperFlow({
       setToiletLost(wanted > 0 && (result?.toiletPhotosSaved ?? wanted) < wanted);
       setNoteLost(!!input.entranceNote && result?.entranceNoteSaved === false);
       setAddressLost(!!input.address && result?.addressSaved === false);
+      setMoreLost(moreAnswers(input) != null && result?.moreSaved === false);
       const wantedExtra = photos.length - 1;
       const extraSaved = Math.min(wantedExtra, result?.extraPhotosSaved ?? wantedExtra);
       setPhotosLost(wantedExtra - extraSaved);
@@ -742,12 +751,13 @@ export function MapperFlow({
     photosLost > 0 && (photosLost === 1 ? 'дополнительное фото' : `дополнительные фото (${photosLost})`),
     toiletLost && 'фото туалета',
     noteLost && 'замечание о входе',
+    moreLost && 'навигация, ответы о здании и поручнях',
   ].filter((part): part is string => !!part);
   const comfortCount = [
     amenities.toilet,
+    amenities.toiletAccessible,
+    amenities.toiletGrabBars,
     amenities.handWash,
-    amenities.accessibleParking,
-    amenities.elevator,
   ].filter((v) => v !== 'unknown').length;
 
   // Full screen over the whole app: the map has done its job.
@@ -914,6 +924,15 @@ export function MapperFlow({
           </section>
 
           <section className="nf-card" aria-label="Вход">
+            {/* Алхас 1.12: парковка — часть пути до двери, первой строкой входа. */}
+            <span className="nf-label">Парковка для людей с инвалидностью</span>
+            <Pick
+              label="Парковка для людей с инвалидностью"
+              value={amenities.accessibleParking}
+              none="unknown"
+              options={YES_NO}
+              onChange={(v) => setAmenity({ accessibleParking: v })}
+            />
             <div className="nf-row2">
               <div>
                 <span className="nf-label">
@@ -948,6 +967,14 @@ export function MapperFlow({
               </div>
             </div>
 
+            <span className="nf-label">Навигация</span>
+            <Pick
+              label="Навигация"
+              value={amenities.navigation}
+              none="unknown"
+              options={YES_NO}
+              onChange={(v) => setAmenity({ navigation: v })}
+            />
             <span className="nf-label">
               Замеры <em className="nf-tag">предварительно</em>
             </span>
@@ -1038,6 +1065,32 @@ export function MapperFlow({
           </section>
 
           <Section n={5} title="В здании" />
+          <section className="nf-card" aria-label="В здании">
+            <span className="nf-label">Ступени внутри</span>
+            <Pick
+              label="Ступени внутри"
+              value={amenities.insideSteps}
+              none="unknown"
+              options={YES_NO}
+              onChange={(v) => setAmenity({ insideSteps: v })}
+            />
+            <span className="nf-label">Двери внутри от 80 см</span>
+            <Pick
+              label="Двери внутри от 80 см"
+              value={amenities.insideDoorsWide}
+              none="unknown"
+              options={YES_NO}
+              onChange={(v) => setAmenity({ insideDoorsWide: v })}
+            />
+            <span className="nf-label">Лифт между этажами</span>
+            <Pick
+              label="Лифт между этажами"
+              value={amenities.elevator}
+              none="unknown"
+              options={YES_NO}
+              onChange={(v) => setAmenity({ elevator: v })}
+            />
+          </section>
           <section className={`nf-card nf-fold${comfortOpen ? ' is-open' : ''}`}>
             <button
               type="button"
@@ -1047,7 +1100,7 @@ export function MapperFlow({
               onClick={() => setComfortOpen((open) => !open)}
             >
               <span>Туалет и удобства</span>
-              <small>{comfortFilled ? `отмечено: ${Math.max(comfortCount, 1)}` : 'по желанию'}</small>
+              <small>{comfortCount > 0 || hasToiletPhotos ? `отмечено: ${Math.max(comfortCount, 1)}` : 'по желанию'}</small>
               <ChevronDown size={18} aria-hidden="true" />
             </button>
             {comfortOpen && (
@@ -1063,7 +1116,8 @@ export function MapperFlow({
                   ]}
                   onChange={(v) => setAmenity({ toilet: v })}
                 />
-                {amenities.toilet === 'yes' && (
+                {/* Алхас 1.12: доступность туалета видна сразу, не прячется за «Есть». */}
+                {amenities.toilet !== 'no' && (
                   <>
                     <span className="nf-label">
                       Доступен на коляске <AiMark on={aiComfort.has('toiletAccessible')} />
@@ -1077,8 +1131,21 @@ export function MapperFlow({
                         ['partial', 'Частично'],
                         ['no', 'Нет'],
                       ]}
-                      onChange={(v) => setAmenity({ toiletAccessible: v })}
+                      // Ответ о доступности значит, что туалет есть.
+                      onChange={(v) => setAmenity(v === 'unknown' ? { toiletAccessible: v } : { toiletAccessible: v, toilet: 'yes' })}
                     />
+                    <span className="nf-label">Поручни</span>
+                    <Pick
+                      label="Поручни"
+                      value={amenities.toiletGrabBars}
+                      none="unknown"
+                      options={YES_NO}
+                      onChange={(v) => setAmenity(v === 'unknown' ? { toiletGrabBars: v } : { toiletGrabBars: v, toilet: 'yes' })}
+                    />
+                  </>
+                )}
+                {amenities.toilet === 'yes' && (
+                  <>
                     <span className="nf-label">Фото туалета</span>
                     <div className="nf-thumbs">
                       {toiletPhotos.map((p, i) => (
@@ -1123,26 +1190,9 @@ export function MapperFlow({
                   options={YES_NO}
                   onChange={(v) => setAmenity({ handWash: v })}
                 />
-                <span className="nf-label">Парковка для людей с инвалидностью</span>
-                <Pick
-                  label="Парковка для людей с инвалидностью"
-                  value={amenities.accessibleParking}
-                  none="unknown"
-                  options={YES_NO}
-                  onChange={(v) => setAmenity({ accessibleParking: v })}
-                />
-                <span className="nf-label">Лифт между этажами</span>
-                <Pick
-                  label="Лифт между этажами"
-                  value={amenities.elevator}
-                  none="unknown"
-                  options={YES_NO}
-                  onChange={(v) => setAmenity({ elevator: v })}
-                />
               </div>
             )}
           </section>
-
         </div>
       )}
 

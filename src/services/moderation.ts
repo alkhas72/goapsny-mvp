@@ -40,6 +40,10 @@ export interface MapperFacts {
   toiletNote: string | null;
   handWash: YesNoUnknown;
   accessibleParking: YesNoUnknown;
+  navigation: YesNoUnknown;
+  insideSteps: YesNoUnknown;
+  insideDoorsWide: YesNoUnknown;
+  toiletGrabBars: YesNoUnknown;
   elevator: YesNoUnknown;
   /** Откуда адрес: 'map' — подсказан по точке на карте и не правлен человеком. */
   addressSource: 'map' | 'person' | null;
@@ -85,6 +89,10 @@ export function mapperFactsFromDetails(details: unknown): MapperFacts {
     toiletNote: toiletNote || null,
     handWash: yesNoUnknown(mapper?.hand_wash),
     accessibleParking: yesNoUnknown(mapper?.accessible_parking),
+    navigation: yesNoUnknown(mapper?.navigation),
+    insideSteps: yesNoUnknown(mapper?.inside_steps),
+    insideDoorsWide: yesNoUnknown(mapper?.inside_doors_wide),
+    toiletGrabBars: yesNoUnknown(mapper?.toilet_grab_bars),
     elevator: yesNoUnknown(mapper?.elevator),
     addressSource: mapper?.address_source === 'map' || mapper?.address_source === 'person' ? mapper.address_source : null,
   };
