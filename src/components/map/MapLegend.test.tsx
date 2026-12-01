@@ -33,7 +33,8 @@ describe('MapLegend: светофор слева', () => {
 
   it('фильтр пандуса оставляет только места с приставным пандусом', () => {
     const p = (id: string, rampType: string) => ({ id, rampType, status: 'green', name: id, category: 'x', details: {} }) as never;
-    const out = applyPlaceFilters([p('a', 'portable_available'), p('b', 'none'), p('c', 'portable_on_request')], { ...base, portableRamp: true });
+    const red = { ...(p('d', 'portable_available') as object), status: 'red' } as never;
+    const out = applyPlaceFilters([p('a', 'portable_available'), p('b', 'none'), p('c', 'portable_on_request'), red], { ...base, portableRamp: true });
     expect(out.map((x: { id: string }) => x.id)).toEqual(['a', 'c']);
   });
 });

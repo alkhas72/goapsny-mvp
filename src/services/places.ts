@@ -230,10 +230,12 @@ export function applyPlaceFilters(places: PublicPlace[], filters: PlaceFilters):
     if (filters.categories.length > 0 && !filters.categories.includes(place.category)) return false;
     if (types.length > 0 && !(place.placeType && types.includes(place.placeType))) return false;
     if (filters.accessibleToilet && place.toiletAccessible !== 'yes') return false;
+    // Пурпурная точка бывает только у зелёного и жёлтого места: с приставным
+    // пандусом место уже доступно хотя бы частично (Алхас, 1.12).
     if (
       filters.portableRamp &&
-      place.rampType !== 'portable_available' &&
-      place.rampType !== 'portable_on_request'
+      ((place.rampType !== 'portable_available' && place.rampType !== 'portable_on_request') ||
+        (place.status !== 'green' && place.status !== 'yellow'))
     )
       return false;
     if (!query) return true;
