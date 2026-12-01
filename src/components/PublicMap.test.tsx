@@ -294,6 +294,8 @@ describe('PublicMap integration', () => {
   // Вход через «Кабинет» — путь, которым человек идёт, не найдя кнопку
   // добавления в меню. Раньше он упирался в тупик: код принят, а формы нет.
   it('leads from cabinet login straight to the add form', async () => {
+    // Старый мастер в четыре шага живёт только при выключенном модуле картографа.
+    window.history.replaceState(null, '', '/?modules=-mapper');
     const user = userEvent.setup();
     await renderLoadedMap();
 
@@ -313,6 +315,8 @@ describe('PublicMap integration', () => {
   });
 
   it('opens add sheet after OTP verification', async () => {
+    // Старый мастер в четыре шага живёт только при выключенном модуле картографа.
+    window.history.replaceState(null, '', '/?modules=-mapper');
     const user = userEvent.setup();
     await renderLoadedMap();
     await user.click(screen.getByRole('button', { name: /меню/i }));
@@ -341,6 +345,8 @@ describe('PublicMap integration', () => {
   });
 
   it('reloads places after a successful submit and renders the new gray marker', async () => {
+    // Старый мастер в четыре шага живёт только при выключенном модуле картографа.
+    window.history.replaceState(null, '', '/?modules=-mapper');
     const newGrayPlace: PublicPlace = {
       id: 'new-gray-place',
       name: 'Новая серая метка',
@@ -390,6 +396,8 @@ describe('PublicMap integration', () => {
   });
 
   it('shows the submitted gray marker immediately before the list reload finishes', async () => {
+    // Старый мастер в четыре шага живёт только при выключенном модуле картографа.
+    window.history.replaceState(null, '', '/?modules=-mapper');
     const user = userEvent.setup();
     await renderLoadedMap();
 
@@ -437,6 +445,8 @@ describe('PublicMap integration', () => {
 
   // DG-3: при сбое сервера показываем правду, а не выдуманные данные.
   it('keeps the submitted marker with real form data when reload after submit fails', async () => {
+    // Старый мастер в четыре шага живёт только при выключенном модуле картографа.
+    window.history.replaceState(null, '', '/?modules=-mapper');
     const user = userEvent.setup();
     await renderLoadedMap();
 

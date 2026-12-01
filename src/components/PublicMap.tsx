@@ -118,9 +118,11 @@ export function PublicMap() {
   const moduleFlags = useModuleFlags();
   // «Пандусы» — отдельное приложение Stopgap; флаг гасит ссылки на него.
   const rampsOn = moduleFlags.ramps;
-  // Путь картографа (AISP-328) пока открывается адресом ?mapper=1 и только при включённом модуле.
-  const mapperEnabled =
-    moduleFlags.mapper && typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('mapper');
+  // Путь картографа — единственный путь добавления (решение Алхаса 25.11, два
+  // сценария). Раньше он открывался только адресом ?mapper=1, и без этой
+  // приставки (возврат из Stopgap, своя закладка) всплывал старый мастер в
+  // четыре шага (Алхас, 1.12). Теперь его выключает только флаг модуля.
+  const mapperEnabled = moduleFlags.mapper;
   // Какой экран модуля «картограф» открыт: путь, кабинет или очередь проверки.
   const [mapperScreen, setMapperScreen] = useState<MapperScreen | null>(null);
   const mapperOpen = mapperScreen === 'flow';
