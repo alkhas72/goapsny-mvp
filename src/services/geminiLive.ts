@@ -21,7 +21,7 @@ export const SPEAKER_RATE = 24000;
 const FRAME_INTERVAL_MS = 2000;
 const FRAME_MAX_SIDE = 480;
 const MAX_WS_BUFFERED = 256 * 1024;
-const MEDIA_TIMEOUT_MS = 12_000;
+const MEDIA_TIMEOUT_MS = 30_000;
 /** Если сервер не прислал ничего после настройки, начинаем сами. */
 const READY_FALLBACK_MS = 3000;
 
@@ -358,15 +358,22 @@ class Pcm16Worklet extends AudioWorkletProcessor {
     this.out = new Int16Array(this.chunkSamples);
     this.outIdx = 0;
     this.phase = 0;
+    this.acc = 0;
+    this.accCount = 0;
   }
   process(inputs) {
     const ch = inputs[0] && inputs[0][0];
     if (!ch) return true;
     for (let i = 0; i < ch.length; i++) {
+      this.acc += ch[i];
+      this.accCount += 1;
       this.phase += 1;
       if (this.phase >= this.ratio) {
         this.phase -= this.ratio;
-        const s = Math.max(-1, Math.min(1, ch[i]));
+        const avg = this.accCount > 0 ? this.acc / this.accCount : ch[i];
+        this.acc = 0;
+        this.accCount = 0;
+        const s = Math.max(-1, Math.min(1, avg));
         this.out[this.outIdx++] = s < 0 ? s * 0x8000 : s * 0x7fff;
         if (this.outIdx >= this.chunkSamples) {
           const copy = this.out.slice(0);
@@ -392,16 +399,20 @@ async function attachMicCapture(
       await audioContext.audioWorklet.addModule(blobUrl);
       const node = new AudioWorkletNode(audioContext, 'goapsny-pcm16', {
         numberOfInputs: 1,
-        numberOfOutputs: 0,
+        numberOfOutputs: 1,
         processorOptions: { targetRate: MIC_RATE },
       });
+      const silent = audioContext.createGain();
+      silent.gain.value = 0;
       node.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
         if (event.data instanceof ArrayBuffer) onPcm(new Uint8Array(event.data));
       };
       source.connect(node);
+      node.connect(silent);
+      silent.connect(audioContext.destination);
       return () => {
         node.port.onmessage = null;
-        try { source.disconnect(node); node.disconnect(); } catch { /* ignore */ }
+        try { source.disconnect(node); node.disconnect(); silent.disconnect(); } catch { /* ignore */ }
         URL.revokeObjectURL(blobUrl);
       };
     } catch {
@@ -451,11 +462,25 @@ export async function startLive(
       audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 },
       video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 15, max: 20 } },
     });
+    let timedOut = false;
     stream = await new Promise<MediaStream>((resolve, reject) => {
-      const timer = window.setTimeout(() => reject(new Error('timeout')), MEDIA_TIMEOUT_MS);
+      const timer = window.setTimeout(() => {
+        timedOut = true;
+        reject(new Error('timeout'));
+      }, MEDIA_TIMEOUT_MS);
       mediaPromise.then(
-        (s) => { window.clearTimeout(timer); resolve(s); },
-        (e) => { window.clearTimeout(timer); reject(e); },
+        (s) => {
+          window.clearTimeout(timer);
+          if (timedOut) {
+            s.getTracks().forEach((t) => t.stop());
+            return;
+          }
+          resolve(s);
+        },
+        (e) => {
+          window.clearTimeout(timer);
+          if (!timedOut) reject(e);
+        },
       );
     });
   } catch (err) {
@@ -476,9 +501,9 @@ export async function startLive(
   let ready = false;
   let playAt = 0;
   const playing = new Set<AudioBufferSourceNode>();
-  const socket = new WebSocket(`${LIVE_WS_URL}?access_token=${encodeURIComponent(token)}`);
+  let socket: WebSocket | null = null;
   const send = (message: unknown, droppable = false) => {
-    if (socket.readyState !== WebSocket.OPEN) return;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
     if (droppable && socket.bufferedAmount > MAX_WS_BUFFERED) return;
     socket.send(JSON.stringify(message));
   };
@@ -489,11 +514,14 @@ export async function startLive(
     send({ realtimeInput: { audio: { data: bytesToBase64(pcm), mimeType: `audio/pcm;rate=${MIC_RATE}` } } }, true);
   });
 
+  // Создаём WebSocket строго ПОСЛЕ await attachMicCapture, чтобы onopen не сработал до подписки.
+  socket = new WebSocket(`${LIVE_WS_URL}?access_token=${encodeURIComponent(token)}`);
+
   const canvas = document.createElement('canvas');
   let encodingFrame = false;
   const frameTimer = window.setInterval(() => {
     if (!ready || stopped || encodingFrame || !video.videoWidth) return;
-    if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > MAX_WS_BUFFERED) return;
+    if (!socket || socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > MAX_WS_BUFFERED) return;
     const scale = Math.min(1, FRAME_MAX_SIDE / Math.max(video.videoWidth, video.videoHeight));
     canvas.width = Math.round(video.videoWidth * scale);
     canvas.height = Math.round(video.videoHeight * scale);
@@ -552,7 +580,7 @@ export async function startLive(
     detachMic();
     stream.getTracks().forEach((track) => track.stop());
     video.srcObject = null;
-    if (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING) socket.close(1000);
+    if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) socket.close(1000);
     void audioContext.close().catch(() => undefined);
     handlers.onState('ended');
   };

@@ -2327,8 +2327,8 @@ button.logo-container {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 38px;
-  padding: 0 14px;
+  min-height: 44px;
+  padding: 0 16px;
   border: 0;
   border-radius: 999px;
   background: rgba(11, 15, 13, 0.68);
@@ -2365,7 +2365,7 @@ button.logo-container {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  height: 28px;
+  min-height: 44px;
   padding: 0 10px;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 999px;
@@ -3813,4 +3813,15 @@ body > .nf-viewer {
 
 .map-legend.is-open .map-legend-row {
   padding-right: 16px;
+}
+
+.nf-live-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* В живом режиме окно .nf-body ниже (≈182 px на 390×664): свой scroll-margin под липкую ленту. */
+.nf-screen:has(.nf-live.is-on) .nf-sec,
+.nf-screen:has(.nf-live.is-on) .nf-fold-head {
+  scroll-margin-top: 84px;
 }

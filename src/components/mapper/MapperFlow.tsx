@@ -444,14 +444,19 @@ export function MapperFlow({
   const applyLive = (measure: LiveMeasure) => {
     const entrance: Partial<EntranceFacts> = {};
     if (measure.name) entrance.name = measure.name;
-    if (measure.category) entrance.category = measure.category;
+    if (measure.category) {
+      entrance.category = measure.category;
+      if (factsRef.current.category !== measure.category) entrance.subtype = null;
+      setNeedCategory(false);
+      setCatOpen(false);
+    }
     if (measure.steps != null) entrance.steps = measure.steps;
     if (measure.stepHeightCm != null) entrance.stepHeightCm = measure.stepHeightCm;
     if (measure.doorWidthCm != null) entrance.doorWidthCm = measure.doorWidthCm;
     if (measure.ramp) entrance.ramp = measure.ramp;
     tell(entrance, true);
     if (measure.note) {
-      setEntranceNote(measure.note);
+      setEntranceNote((current) => mergeNotes(current, [measure.note!]));
       setEntranceNoteAi(true);
     }
     const nextAmenities: Partial<Amenities> = {};
@@ -518,15 +523,15 @@ export function MapperFlow({
   };
 
   const addLiveFrame = (file: File) => {
-    const first = photos.length === 0;
-    const url = URL.createObjectURL(file);
-    photoUrls.current.push(url);
-    setPhotos((p) => [...p, { file, url }].slice(0, MAX_PHOTOS));
-    if (first) {
-      getBrowserLocation()
-        .then((at) => setPoint((now) => now ?? at))
-        .catch(() => setPoint((now) => now ?? getCenter()));
-    }
+    setPhotos((p) => {
+      if (p.length >= MAX_PHOTOS) return p;
+      const url = URL.createObjectURL(file);
+      photoUrls.current.push(url);
+      return [...p, { file, url }];
+    });
+    getBrowserLocation()
+      .then((at) => setPoint((now) => now ?? at))
+      .catch(() => setPoint((now) => now ?? getCenter()));
   };
 
   /** Что сейчас в анкете: помощник видит это и не спрашивает заново. */
@@ -862,6 +867,8 @@ export function MapperFlow({
           ref={liveRef}
           onMeasure={applyLive}
           onFrame={addLiveFrame}
+          photoCount={photos.length}
+          maxPhotos={MAX_PHOTOS}
           progress={{
             place: Boolean(facts.name.trim() || facts.category),
             entrance: facts.steps != null || facts.stepHeightCm != null || facts.doorWidthCm != null || Boolean(facts.ramp),
@@ -1219,6 +1226,7 @@ export function MapperFlow({
           </section>
           <section className={`nf-card nf-fold${comfortOpen ? ' is-open' : ''}`}>
             <button
+              ref={comfortHeadRef}
               type="button"
               className="nf-fold-head"
               aria-expanded={comfortOpen}
