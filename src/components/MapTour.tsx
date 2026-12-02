@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { calloutPlace, type CalloutPlace } from '../utils/calloutPlace';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { calloutPlace, fitsFrame, sameRect, toFrame, type CalloutPlace } from '../utils/calloutPlace';
 
 /**
  * Названия кружков карты (слово Алхаса 30.11).
@@ -81,9 +82,46 @@ function markTourSeen(): void {
   }
 }
 
-function visible(selector: string): HTMLElement | null {
-  const nodes = Array.from(document.querySelectorAll<HTMLElement>(selector));
-  return nodes.find((node) => node.getBoundingClientRect().width > 0) ?? null;
+/** Сколько кадров подряд кружок должен простоять на месте, прежде чем на него показать. */
+const STEADY_FRAMES = 6;
+/** Сколько ждать кружок, которого нет на экране, и кружок, который не останавливается. */
+const WAIT_MISSING_MS = 2500;
+const WAIT_MOVING_MS = 6000;
+
+/** Кружок не закрыт другим окном: в его центре лежит он сам (рамка знакомства не в счёт). */
+function uncovered(node: HTMLElement, rect: DOMRect): boolean {
+  if (typeof document.elementsFromPoint !== 'function') return true;
+  const stack = document.elementsFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+  const top = stack.find((el) => !el.closest('.map-tour, .map-name-tips'));
+  return !top || node.contains(top) || top.contains(node);
+}
+
+/**
+ * Кружок шага: виден целиком, ничем не закрыт; из нескольких (метки мест)
+ * берётся ближний к середине экрана. Уже выбранный держится, пока годится.
+ */
+function pickTarget(selector: string, frame: DOMRect, keep: HTMLElement | null): HTMLElement | null {
+  const fits = (node: HTMLElement) => {
+    if (!node.isConnected) return false;
+    const r = node.getBoundingClientRect();
+    return fitsFrame(toFrame(r, frame), frame) && uncovered(node, r);
+  };
+  if (keep && keep.matches(selector) && fits(keep)) return keep;
+  let best: HTMLElement | null = null;
+  let bestGap = Infinity;
+  for (const node of Array.from(document.querySelectorAll<HTMLElement>(selector))) {
+    if (!fits(node)) continue;
+    const r = node.getBoundingClientRect();
+    const gap = Math.hypot(
+      r.left + r.width / 2 - (frame.left + frame.width / 2),
+      r.top + r.height / 2 - (frame.top + frame.height / 2),
+    );
+    if (gap < bestGap) {
+      best = node;
+      bestGap = gap;
+    }
+  }
+  return best;
 }
 
 /** Куда выдвинуть название: от правого столбика влево, от левого вправо, над серединой. */
@@ -102,8 +140,8 @@ interface Box {
   height: number;
 }
 
-function NameTag({ rect, name }: { rect: Box; name: string }) {
-  const place = labelPlace(rect, window.innerWidth);
+function NameTag({ rect, name, viewport }: { rect: Box; name: string; viewport: number }) {
+  const place = labelPlace(rect, viewport);
   return (
     <span className={`map-name-tag is-${place.side}`} style={place.style}>
       {name}
@@ -112,7 +150,19 @@ function NameTag({ rect, name }: { rect: Box; name: string }) {
 }
 
 /** Выноска шага: название, строка о том, что внутри, номер шага и хвостик к кружку. */
-function TourCard({ item, step, total, rect }: { item: ControlName; step: number; total: number; rect: Box }) {
+function TourCard({
+  item,
+  step,
+  total,
+  rect,
+  frame,
+}: {
+  item: ControlName;
+  step: number;
+  total: number;
+  rect: Box;
+  frame: { width: number; height: number };
+}) {
   const ref = useRef<HTMLSpanElement>(null);
   const [place, setPlace] = useState<CalloutPlace | null>(null);
 
@@ -120,14 +170,8 @@ function TourCard({ item, step, total, rect }: { item: ControlName; step: number
   useLayoutEffect(() => {
     const node = ref.current;
     if (!node) return;
-    setPlace(
-      calloutPlace(
-        rect,
-        { width: window.innerWidth, height: window.innerHeight },
-        { width: node.offsetWidth, height: node.offsetHeight },
-      ),
-    );
-  }, [rect, item]);
+    setPlace(calloutPlace(rect, frame, { width: node.offsetWidth, height: node.offsetHeight }));
+  }, [rect, frame, item]);
 
   const tailStyle = !place
     ? undefined
@@ -158,14 +202,17 @@ export function MapTour({
   onDone,
 }: {
   items?: ControlName[];
-  onShow?: (show: TourShow) => void;
+  onShow?: (show: TourShow, target: HTMLElement | null) => void;
   onHide?: () => void;
   onDone: () => void;
 }) {
   const [index, setIndex] = useState(0);
-  const [rect, setRect] = useState<Box | null>(null);
+  // Кружок шага и рамка знакомства; пока кружок не встал на место, показывать не на что.
+  const [spot, setSpot] = useState<{ rect: Box; frame: { width: number; height: number } } | null>(null);
   // Сначала выноска показывает на кружок, по касанию кружок открывает своё окно.
   const [opened, setOpened] = useState(false);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const targetRef = useRef<HTMLElement | null>(null);
   // Обработчики в ссылках: шаг срабатывает один раз на смену номера,
   // а не на каждую перерисовку карты.
   const handlers = useRef({ onShow, onHide, onDone });
@@ -173,52 +220,96 @@ export function MapTour({
     handlers.current = { onShow, onHide, onDone };
   });
 
-  const finish = useCallback(() => {
+  const done = index >= items.length;
+  useEffect(() => {
+    if (!done) return;
     handlers.current.onHide?.();
     markTourSeen();
     handlers.current.onDone();
-  }, []);
+  }, [done]);
 
-  useLayoutEffect(() => {
-    if (index >= items.length) {
-      finish();
-      return;
-    }
-    const target = visible(items[index].selector);
-    if (!target) {
-      // Кружка нет на экране: шаг пропускается.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setIndex((i) => i + 1);
-      return;
-    }
-    // Рамка подсветки меряется по самому кружку на экране.
-    const r = target.getBoundingClientRect();
-    setRect({ top: r.top, left: r.left, width: r.width, height: r.height });
-  }, [index, items, finish]);
+  // Кружок меряется каждый кадр: карта долетает, окна закрываются, панель
+  // браузера прячется, а выноска и подсветка всё это время держатся за кружок.
+  useEffect(() => {
+    if (done || opened) return;
+    const selector = items[index].selector;
+    const started = performance.now();
+    let frameId = 0;
+    let last: Box | null = null;
+    let steady = 0;
+    let shown: Box | null = null;
+    let shownFrame = { width: 0, height: 0 };
+    let seenAt = 0;
+    targetRef.current = null;
 
-  if (!rect || index >= items.length) return null;
+    const tick = () => {
+      frameId = requestAnimationFrame(tick);
+      const frameNode = frameRef.current;
+      if (!frameNode) return;
+      const frameRect = frameNode.getBoundingClientRect();
+      const target = pickTarget(selector, frameRect, targetRef.current);
+      const now = performance.now();
+      if (!target) {
+        targetRef.current = null;
+        last = null;
+        steady = 0;
+        if (shown) {
+          shown = null;
+          setSpot(null);
+        }
+        // Кружка так и нет или он не останавливается: шаг пропускается.
+        if (now - (seenAt || started) > (seenAt ? WAIT_MOVING_MS : WAIT_MISSING_MS)) setIndex((i) => i + 1);
+        return;
+      }
+      targetRef.current = target;
+      if (!seenAt) seenAt = now;
+      const rect = toFrame(target.getBoundingClientRect(), frameRect);
+      steady = sameRect(rect, last) ? steady + 1 : 0;
+      last = rect;
+      if (!shown) {
+        if (steady < STEADY_FRAMES) {
+          if (now - seenAt > WAIT_MOVING_MS) setIndex((i) => i + 1);
+          return;
+        }
+      } else if (sameRect(rect, shown) && frameRect.width === shownFrame.width && frameRect.height === shownFrame.height) {
+        return;
+      }
+      shown = rect;
+      shownFrame = { width: frameRect.width, height: frameRect.height };
+      setSpot({ rect, frame: shownFrame });
+    };
+    frameId = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(frameId);
+      setSpot(null);
+    };
+  }, [index, items, opened, done]);
+
+  if (done) return null;
   const item = items[index];
   const pad = 6;
   const next = () => {
-    if (item.show && !opened) {
-      // Выноска уходит, кружок открывает своё окно; следующее касание ведёт дальше.
-      setOpened(true);
-      handlers.current.onShow?.(item.show);
+    if (opened) {
+      // Окно закрывается; следующий кружок подсветится, когда встанет на место.
+      handlers.current.onHide?.();
+      setOpened(false);
+      setIndex((i) => i + 1);
       return;
     }
-    if (opened) handlers.current.onHide?.();
-    // Окно закрывается, следующий кружок подсвечивается после его ухода.
-    window.setTimeout(
-      () => {
-        setOpened(false);
-        setIndex((i) => i + 1);
-      },
-      opened ? 260 : 0,
-    );
+    // Пока кружок не найден, касание ничего не делает.
+    if (!spot) return;
+    if (item.show) {
+      // Выноска уходит, кружок открывает своё окно; следующее касание ведёт дальше.
+      setOpened(true);
+      handlers.current.onShow?.(item.show, targetRef.current);
+      return;
+    }
+    setIndex((i) => i + 1);
   };
 
-  return (
+  return createPortal(
     <div
+      ref={frameRef}
       className={`map-tour${opened ? ' is-showing' : ''}`}
       role="dialog"
       aria-modal="true"
@@ -226,23 +317,30 @@ export function MapTour({
       data-step={index}
       onClick={next}
     >
-      {opened ? null : (
+      {opened || !spot ? null : (
         <>
           <div
             className="map-tour-ring"
-            style={{ top: rect.top - pad, left: rect.left - pad, width: rect.width + pad * 2, height: rect.height + pad * 2 }}
+            style={{
+              top: spot.rect.top - pad,
+              left: spot.rect.left - pad,
+              width: spot.rect.width + pad * 2,
+              height: spot.rect.height + pad * 2,
+            }}
             aria-hidden="true"
           />
-          <TourCard key={index} item={item} step={index + 1} total={items.length} rect={rect} />
+          <TourCard key={index} item={item} step={index + 1} total={items.length} rect={spot.rect} frame={spot.frame} />
         </>
       )}
-    </div>
+    </div>,
+    document.body,
   );
 }
 
 /** Название кружка коротко выезжает при каждом нажатии на него. */
 export function ControlNameTips({ items = CONTROL_NAMES }: { items?: ControlName[] }) {
-  const [tip, setTip] = useState<{ rect: Box; name: string; at: number } | null>(null);
+  const [tip, setTip] = useState<{ rect: Box; name: string; at: number; viewport: number } | null>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onDown = (event: PointerEvent) => {
@@ -251,8 +349,9 @@ export function ControlNameTips({ items = CONTROL_NAMES }: { items?: ControlName
       for (const item of items) {
         const hit = target.closest<HTMLElement>(item.selector);
         if (hit) {
-          const r = hit.getBoundingClientRect();
-          setTip({ rect: { top: r.top, left: r.left, width: r.width, height: r.height }, name: item.name, at: Date.now() });
+          const frame = frameRef.current?.getBoundingClientRect();
+          if (!frame) return;
+          setTip({ rect: toFrame(hit.getBoundingClientRect(), frame), name: item.name, at: Date.now(), viewport: frame.width });
           return;
         }
       }
@@ -267,10 +366,11 @@ export function ControlNameTips({ items = CONTROL_NAMES }: { items?: ControlName
     return () => window.clearTimeout(id);
   }, [tip]);
 
-  if (!tip) return null;
-  return (
-    <div className="map-name-tips" aria-hidden="true">
-      <NameTag key={tip.at} rect={tip.rect} name={tip.name} />
-    </div>
+  // Рамка стоит всегда: название ставится внутри неё, в её же координатах.
+  return createPortal(
+    <div ref={frameRef} className="map-name-tips" aria-hidden="true">
+      {tip && <NameTag key={tip.at} rect={tip.rect} name={tip.name} viewport={tip.viewport} />}
+    </div>,
+    document.body,
   );
 }

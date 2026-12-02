@@ -453,10 +453,12 @@ export function PublicMap() {
   }, [loadState]);
 
   const tourShow = useCallback(
-    (show: TourShow) => {
+    (show: TourShow, target: HTMLElement | null) => {
       if (show === 'place') {
-        const first = visiblePlaces[0];
-        if (first) void openPlaceSheet(first.id);
+        // Открывается то самое место, на которое показывала выноска.
+        const shownId = target?.dataset.placeId;
+        const place = visiblePlaces.find((item) => String(item.id) === shownId) ?? visiblePlaces[0];
+        if (place) void openPlaceSheet(place.id);
       } else if (show === 'search') setFiltersOpen(true);
       else if (show === 'menu') setMenuOpen(true);
       else if (show === 'view') {

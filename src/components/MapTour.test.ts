@@ -66,3 +66,62 @@ describe('calloutPlace', () => {
     for (const rect of rects) expect(overlaps(rect)).toBe(false);
   });
 });
+
+describe('рамка знакомства', () => {
+  it('кружок переводится в координаты рамки, где бы она ни стояла', async () => {
+    const { toFrame } = await import('../utils/calloutPlace');
+    const frame = { top: 47, left: 0, width: 390, height: 617 };
+    expect(toFrame({ top: 57, left: 280, width: 44, height: 44 }, frame)).toEqual({ top: 10, left: 280, width: 44, height: 44 });
+  });
+
+  it('на кружок за краем рамки показывать нельзя', async () => {
+    const { fitsFrame } = await import('../utils/calloutPlace');
+    const frame = { width: 390, height: 664 };
+    expect(fitsFrame({ top: 300, left: 170, width: 44, height: 44 }, frame)).toBe(true);
+    expect(fitsFrame({ top: 640, left: 170, width: 44, height: 44 }, frame)).toBe(false);
+    expect(fitsFrame({ top: 300, left: -30, width: 44, height: 44 }, frame)).toBe(false);
+    expect(fitsFrame({ top: 300, left: 170, width: 0, height: 0 }, frame)).toBe(false);
+  });
+
+  it('кружок считается стоящим, пока сдвиг меньше половины пикселя', async () => {
+    const { sameRect } = await import('../utils/calloutPlace');
+    const a = { top: 300, left: 170, width: 44, height: 44 };
+    expect(sameRect(a, { ...a, top: 300.3 })).toBe(true);
+    expect(sameRect(a, { ...a, top: 301 })).toBe(false);
+    expect(sameRect(a, null)).toBe(false);
+  });
+});
+
+describe('calloutPlace: метка места где угодно', () => {
+  const card = { width: 250, height: 157 };
+  const frames = [
+    { width: 320, height: 568 },
+    { width: 390, height: 664 },
+    { width: 402, height: 690 },
+    { width: 430, height: 800 },
+  ];
+
+  it('выноска целиком на экране и не лежит на кружке при любом месте метки', () => {
+    for (const frame of frames) {
+      const cardHere = { width: Math.min(card.width, frame.width - 96), height: card.height };
+      for (let left = 0; left <= frame.width - 44; left += 13) {
+        for (let top = 0; top <= frame.height - 44; top += 17) {
+          const rect = { top, left, width: 44, height: 44 };
+          const place = calloutPlace(rect, frame, cardHere);
+          const where = `${frame.width}×${frame.height} метка ${left},${top} сторона ${place.side}`;
+          expect(place.left, where).toBeGreaterThanOrEqual(0);
+          expect(place.top, where).toBeGreaterThanOrEqual(0);
+          expect(place.left + cardHere.width, where).toBeLessThanOrEqual(frame.width);
+          expect(place.top + cardHere.height, where).toBeLessThanOrEqual(frame.height);
+          const overlaps = !(
+            place.left + cardHere.width <= rect.left ||
+            place.left >= rect.left + rect.width ||
+            place.top + cardHere.height <= rect.top ||
+            place.top >= rect.top + rect.height
+          );
+          expect(overlaps, where).toBe(false);
+        }
+      }
+    }
+  });
+});

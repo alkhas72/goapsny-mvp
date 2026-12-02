@@ -3526,6 +3526,7 @@ button.nf-cell {
   position: fixed;
   inset: 0;
   z-index: 10000;
+  overflow: hidden;
   cursor: pointer;
 }
 
@@ -3538,12 +3539,19 @@ button.nf-cell {
   color: #161817;
 }
 
+/* Подсветка и выноска стоят внутри рамки знакомства и держатся за кружок
+   каждый кадр: без перелёта между шагами. */
 .map-tour-ring {
-  position: fixed;
+  position: absolute;
   border-radius: 999px;
   box-shadow: 0 0 0 3px #eaf372, 0 0 0 9999px rgba(22, 24, 23, 0.4);
-  transition: all 0.25s ease;
   pointer-events: none;
+  animation: map-tour-fade 0.18s ease-out both;
+}
+
+@keyframes map-tour-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 .map-name-tips {
@@ -3554,7 +3562,7 @@ button.nf-cell {
 }
 
 .map-name-tag {
-  position: fixed;
+  position: absolute;
   padding: 10px 16px;
   border-radius: 999px;
   background: #161817;
@@ -3574,7 +3582,7 @@ button.nf-cell {
 /* Выноска шага знакомства: название, строка о том, что внутри, номер шага
    и хвостик к кружку, о котором она говорит (Алхас, 1.12). */
 .map-tour-card {
-  position: fixed;
+  position: absolute;
   display: flex;
   flex-direction: column;
   gap: 4px;

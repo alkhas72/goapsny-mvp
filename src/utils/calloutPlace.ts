@@ -41,24 +41,87 @@ export function calloutPlace(
   const tailAlong = (center: number, start: number, length: number) =>
     clamp(center - start, TAIL_INSET, length - TAIL_INSET);
 
-  const below = (): CalloutPlace => {
-    const left = clamp(cx - card.width / 2, CALLOUT_EDGE, maxLeft);
-    return { side: 'below', left, top: rect.top + rect.height + CALLOUT_GAP, tail: tailAlong(cx, left, card.width) };
-  };
-  const above = (): CalloutPlace => {
-    const left = clamp(cx - card.width / 2, CALLOUT_EDGE, maxLeft);
-    return { side: 'above', left, top: rect.top - CALLOUT_GAP - card.height, tail: tailAlong(cx, left, card.width) };
+  const sides: Record<CalloutPlace['side'], () => CalloutPlace> = {
+    below: () => {
+      const left = clamp(cx - card.width / 2, CALLOUT_EDGE, maxLeft);
+      return { side: 'below', left, top: rect.top + rect.height + CALLOUT_GAP, tail: tailAlong(cx, left, card.width) };
+    },
+    above: () => {
+      const left = clamp(cx - card.width / 2, CALLOUT_EDGE, maxLeft);
+      return { side: 'above', left, top: rect.top - CALLOUT_GAP - card.height, tail: tailAlong(cx, left, card.width) };
+    },
+    left: () => {
+      const top = clamp(cy - card.height / 2, CALLOUT_EDGE, maxTop);
+      return { side: 'left', left: rect.left - CALLOUT_GAP - card.width, top, tail: tailAlong(cy, top, card.height) };
+    },
+    right: () => {
+      const top = clamp(cy - card.height / 2, CALLOUT_EDGE, maxTop);
+      return { side: 'right', left: rect.left + rect.width + CALLOUT_GAP, top, tail: tailAlong(cy, top, card.height) };
+    },
   };
 
-  if (cy < viewport.height / 3) return below();
-  if (cx > viewport.width * 0.62) {
-    const top = clamp(cy - card.height / 2, CALLOUT_EDGE, maxTop);
-    return { side: 'left', left: rect.left - CALLOUT_GAP - card.width, top, tail: tailAlong(cy, top, card.height) };
+  // Сколько выноски уходит за край экрана, если поставить её с этой стороны.
+  const spill = (place: CalloutPlace) =>
+    Math.max(0, CALLOUT_EDGE - place.left) +
+    Math.max(0, place.left + card.width - (viewport.width - CALLOUT_EDGE)) +
+    Math.max(0, CALLOUT_EDGE - place.top) +
+    Math.max(0, place.top + card.height - (viewport.height - CALLOUT_EDGE));
+
+  // Сначала привычная сторона, за ней остальные: метка места может стоять
+  // где угодно, и выноска обязана встать на экран целиком.
+  const first: CalloutPlace['side'] =
+    cy < viewport.height / 3 ? 'below' : cx > viewport.width * 0.62 ? 'left' : cx < viewport.width * 0.38 ? 'right' : 'above';
+  const order = [first, ...(['above', 'below', 'left', 'right'] as const).filter((side) => side !== first)];
+  let best: CalloutPlace | null = null;
+  let bestSpill = Infinity;
+  for (const side of order) {
+    const place = sides[side]();
+    const over = spill(place);
+    if (over === 0) return place;
+    if (over < bestSpill) {
+      best = place;
+      bestSpill = over;
+    }
   }
-  if (cx < viewport.width * 0.38) {
-    const top = clamp(cy - card.height / 2, CALLOUT_EDGE, maxTop);
-    return { side: 'right', left: rect.left + rect.width + CALLOUT_GAP, top, tail: tailAlong(cy, top, card.height) };
-  }
-  const up = above();
-  return up.top >= CALLOUT_EDGE ? up : below();
+  return best as CalloutPlace;
+}
+
+/** Прямоугольник в координатах экрана, как его отдаёт getBoundingClientRect. */
+export interface ScreenRect {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Кружок в координатах рамки знакомства. Выноска и подсветка стоят внутри
+ * рамки, и рамка же служит им экраном: так место не зависит от того, как
+ * браузер считает высоту окна и к чему привязывает position: fixed.
+ */
+export function toFrame(rect: ScreenRect, frame: ScreenRect): CalloutTarget {
+  return { top: rect.top - frame.top, left: rect.left - frame.left, width: rect.width, height: rect.height };
+}
+
+/** Кружок виден целиком: на то, что ушло за край, показывать нельзя. */
+export function fitsFrame(rect: CalloutTarget, frame: { width: number; height: number }, slack = 2): boolean {
+  return (
+    rect.width > 0 &&
+    rect.height > 0 &&
+    rect.left >= -slack &&
+    rect.top >= -slack &&
+    rect.left + rect.width <= frame.width + slack &&
+    rect.top + rect.height <= frame.height + slack
+  );
+}
+
+/** Кружок стоит на месте: сдвиг меньше половины пикселя. */
+export function sameRect(a: CalloutTarget | null, b: CalloutTarget | null): boolean {
+  if (!a || !b) return a === b;
+  return (
+    Math.abs(a.top - b.top) < 0.5 &&
+    Math.abs(a.left - b.left) < 0.5 &&
+    Math.abs(a.width - b.width) < 0.5 &&
+    Math.abs(a.height - b.height) < 0.5
+  );
 }
