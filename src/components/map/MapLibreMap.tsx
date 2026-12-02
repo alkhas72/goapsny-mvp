@@ -35,6 +35,7 @@ maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
 // Register PMTiles protocol for offline-first vector tile archives.
 import * as pmtiles from 'pmtiles';
+import { attachPoiImages } from './poiImages';
 
 let pmtilesProtocolRegistered = false;
 function ensurePmtilesProtocol(): void {
@@ -254,6 +255,7 @@ export function MapLibreMap({
       attributionControl: false,
     });
 
+    attachPoiImages(map);
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
     map.addControl(
       new maplibregl.AttributionControl({ compact: true, customAttribution: MAP_ATTRIBUTION }),
