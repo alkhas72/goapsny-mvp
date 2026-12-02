@@ -2126,3 +2126,12 @@
 [data-skin='living'][data-mood='night'] .maplibregl-ctrl-attrib a {
   color: #e8f1eb;
 }
+
+/* Ночью выноска знакомства светлая: тёмная сливалась с тёмной картой. */
+[data-skin='living'][data-mood='night'] .map-tour-card,
+[data-skin='living'][data-mood='night'] .map-tour-tail {
+  background: #f4f6f4;
+}
+[data-skin='living'][data-mood='night'] .map-tour-card { color: #161817; }
+[data-skin='living'][data-mood='night'] .map-tour-card span { color: rgba(22, 24, 23, 0.78); }
+[data-skin='living'][data-mood='night'] .map-tour-card small { color: #3f7a57; }
