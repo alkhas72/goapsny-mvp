@@ -11,8 +11,8 @@ import {
 
 describe('Gemini Live: сообщения', () => {
   it('первое сообщение: модель, голосовой ответ, указание, функция замера, расшифровки', () => {
-    const { setup } = setupMessage('gemini-3.8-live', 'Говори коротко') as { setup: Record<string, unknown> };
-    expect(setup.model).toBe('models/gemini-3.8-live');
+    const { setup } = setupMessage('gemini-4-live', 'Говори коротко') as { setup: Record<string, unknown> };
+    expect(setup.model).toBe('models/gemini-4-live');
     expect(setup.generationConfig).toEqual({ responseModalities: ['AUDIO'] });
     expect(setup.systemInstruction).toEqual({ parts: [{ text: 'Говори коротко' }] });
     expect(setup.inputAudioTranscription).toEqual({});

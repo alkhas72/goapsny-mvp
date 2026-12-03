@@ -330,7 +330,7 @@ describe('токен Gemini Live для координатора', () => {
     const result = await liveToken(request({}), { fetchImpl, env: ENV, now: () => NOW });
     expect(result.body).toEqual({
       token: 'auth_tokens/abc',
-      model: 'gemini-3.8-live',
+      model: 'gemini-4-live',
       expiresAt: '2026-11-25T06:01:00.000Z',
     });
     expect(JSON.stringify(result.body)).not.toContain('g-key');
@@ -340,7 +340,7 @@ describe('токен Gemini Live для координатора', () => {
       uses: 1,
       expireTime: '2026-11-25T06:30:00.000Z',
       newSessionExpireTime: '2026-11-25T06:01:00.000Z',
-      bidiGenerateContentSetup: liveSetup('gemini-3.8-live'),
+      bidiGenerateContentSetup: liveSetup('gemini-4-live'),
     });
     expect(String(call.init.body)).not.toContain('liveConnectConstraints');
   });
@@ -386,7 +386,7 @@ describe('самопроверка на превью', () => {
       gemini: true,
       look: { jsonMode: { ok: true, status: 200, empty: false }, draft: { name: 'Аптека', category: 'health', steps: 2 } },
       guide: { ok: true, reply: 'Записал.', patch: { steps: 2, step_height_cm: 12, door_width_cm: 90, toilet: 'no' } },
-      live: { ok: true, status: 200, model: 'gemini-3.8-live' },
+      live: { ok: true, status: 200, model: 'gemini-4-live' },
     });
     expect(calls.map((c) => c.url)).toEqual([DEEPSEEK_URL, DEEPSEEK_URL, TOKEN_URL]);
     const text = JSON.stringify(result);

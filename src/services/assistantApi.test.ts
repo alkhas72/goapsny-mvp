@@ -104,8 +104,8 @@ describe('assistantApi', () => {
   });
 
   it('токен разговора с камерой', async () => {
-    const fetchImpl = server({ token: 'auth_tokens/abc', model: 'gemini-3.8-live' });
-    expect(await fetchLiveToken({ getToken, fetchImpl })).toEqual({ token: 'auth_tokens/abc', model: 'gemini-3.8-live' });
+    const fetchImpl = server({ token: 'auth_tokens/abc', model: 'gemini-4-live' });
+    expect(await fetchLiveToken({ getToken, fetchImpl })).toEqual({ token: 'auth_tokens/abc', model: 'gemini-4-live' });
     await expect(fetchLiveToken({ getToken, fetchImpl: server({ error: 'coordinator_required' }, 403) })).rejects.toMatchObject({
       code: 'coordinator_required',
     });

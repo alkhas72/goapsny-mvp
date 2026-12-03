@@ -11,7 +11,7 @@
 // сверяет tests/api/live-setup.test.ts.
 
 export const TOKEN_URL = 'https://generativelanguage.googleapis.com/v1beta/auth_tokens';
-export const DEFAULT_LIVE_MODEL = 'gemini-3.8-live';
+export const DEFAULT_LIVE_MODEL = 'gemini-4-live';
 
 /** Минута, чтобы начать разговор; полчаса на сам разговор. */
 export const START_WINDOW_MS = 60 * 1000;
