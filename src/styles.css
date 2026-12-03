@@ -3598,7 +3598,7 @@ button.nf-cell {
 }
 .map-tour-card.is-measuring { visibility: hidden; animation: none; }
 .map-tour-card b { font-size: 17px; font-weight: 700; }
-.map-tour-card span { font-size: 15px; line-height: 1.35; color: rgba(255, 255, 255, 0.86); }
+.map-tour-card span { font-size: 15px; line-height: 1.35; color: rgba(255, 255, 255, 0.86); white-space: pre-line; }
 .map-tour-card small { margin-top: 4px; font-size: 13px; color: #eaf372; }
 .map-tour-card.is-below { transform-origin: center top; }
 .map-tour-card.is-above { transform-origin: center bottom; }
