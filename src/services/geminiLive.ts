@@ -18,34 +18,67 @@ export const LIVE_WS_URL =
 export const MIC_RATE = 16000;
 export const SPEAKER_RATE = 24000;
 /** Кадр камеры не чаще одного в секунду (предел сервиса). */
-const FRAME_INTERVAL_MS = 1000;
-const FRAME_MAX_SIDE = 768;
+const FRAME_INTERVAL_MS = 2000;
+const FRAME_MAX_SIDE = 480;
+const MAX_WS_BUFFERED = 256 * 1024;
+const MEDIA_TIMEOUT_MS = 30_000;
 /** Если сервер не прислал ничего после настройки, начинаем сами. */
 const READY_FALLBACK_MS = 3000;
 
 export const LIVE_INSTRUCTION = [
-  'Ты цифровой помощник координатора карты доступности GoApsny (Абхазия). Говоришь по-русски, коротко и по делу.',
-  'Координатор стоит у входа в здание и показывает его камерой. Помоги описать вход для человека на коляске:',
-  'сколько ступеней, какова высота самой высокой ступени, какова ширина дверного проёма, есть ли пандус или подъёмник.',
-  'Сантиметры оценивай по знакомым предметам в кадре и называй как примерные. Если видно плохо, попроси подойти или показать ближе.',
-  'Граница низкой ступени 5 сантиметров, дверь для коляски от 80 сантиметров.',
-  'Когда цифры названы и координатор согласен, вызови функцию save_measure. Это предварительный замер, окончательный делают рулеткой.',
+  'Ты ведущий помощник координатора карты доступности GoApsny (Абхазия). Говоришь по-русски, очень коротко (1–2 фразы), и строго ведёшь человека по шагам сверху вниз. Всегда задавай только ОДИН вопрос за раз, не вываливай список вопросов.',
+  'Твой сценарий из 5 шагов:',
+  'Шаг 1 (Локация): спроси, что это за место (название и категория: аптека, кафе, магазин и т. д.). По видео название и категорию не угадывай. Как только человек назвал — сразу вызови save_measure(name, category) и перейди к шагу 2.',
+  'Шаг 2 (Вход): посмотри на вход в камере, коротко назови что видишь (сколько ступеней, примерная высота в см, есть ли пандус, ширина двери; порог низкой ступени 5 см, дверь от 80 см) и спроси «верно?». Если плохо видно — мягко попроси показать ближе. Как только человек подтвердил или поправил — сразу вызови save_measure(steps, step_height_cm, ramp, door_width_cm, note) и перейди к шагу 3.',
+  'Шаг 3 (В здании): одним вопросом спроси про проходы внутри (есть ли ступеньки, широкие ли двери, лифт или парковка рядом). После ответа сразу вызови save_measure(inside_steps, inside_doors_wide, elevator, accessible_parking) и перейди к шагу 4.',
+  'Шаг 4 (Туалет): спроси, есть ли туалет для посетителей и доступен ли он на коляске (дверь, поручни, раковина). После ответа сразу вызови save_measure(toilet, toilet_accessible, toilet_grab_bars, toilet_door_wide, hand_wash, toilet_note) и перейди к шагу 5.',
+  'Шаг 5 (Финал): коротко скажи «Всё записал в карточку, можно закрывать камеру и жать Отправить».',
+  'КРИТИЧНО: вызывай save_measure НЕМЕДЛЕННО, как только услышал или увидел даже ОДИН факт (название, категорию, ступени, дверь, пандус, лифт, туалет) — не жди конца разговора и не копи ответы в памяти, чтобы человек прямо на экране видел пошаговую фиксацию. На «дальше» или «не знаю» сразу переходи к следующему шагу.',
 ].join(' ');
 
-/** Что помощник записал в разговоре: предварительный замер входа. */
+export type LiveRamp = 'none' | 'permanent' | 'portable_available' | 'portable_on_request' | 'lift';
+export type LiveYesNo = 'yes' | 'no';
+export type LiveToiletAcc = 'yes' | 'partial' | 'no';
+
+/** Что помощник записал в разговоре: факты входа и здания. */
 export interface LiveMeasure {
+  name?: string | null;
+  category?: string | null;
   steps: number | null;
   stepHeightCm: number | null;
   doorWidthCm: number | null;
+  ramp?: LiveRamp | null;
+  elevator?: LiveYesNo | null;
+  accessibleParking?: LiveYesNo | null;
+  insideSteps?: LiveYesNo | null;
+  insideDoorsWide?: LiveYesNo | null;
+  toilet?: LiveYesNo | null;
+  toiletAccessible?: LiveToiletAcc | null;
+  toiletGrabBars?: LiveYesNo | null;
+  toiletDoorWide?: LiveYesNo | null;
+  handWash?: LiveYesNo | null;
+  toiletNote?: string | null;
   note: string | null;
 }
 
-/** Те же цифры словами, как их видит человек. */
+const RAMP_WORDS: Record<LiveRamp, string> = {
+  none: 'без пандуса',
+  permanent: 'стационарный пандус',
+  lift: 'подъёмник',
+  portable_available: 'приставной пандус',
+  portable_on_request: 'пандус по запросу',
+};
+
+/** Те же факты словами, как их видит человек. */
 export function measureText(m: LiveMeasure): string {
   const parts: string[] = [];
+  if (m.name) parts.push(m.name);
   if (m.steps != null) parts.push(`ступеней ${m.steps}`);
   if (m.stepHeightCm != null) parts.push(`ступень ${m.stepHeightCm} см`);
   if (m.doorWidthCm != null) parts.push(`дверь ${m.doorWidthCm} см`);
+  if (m.ramp) parts.push(RAMP_WORDS[m.ramp]);
+  if (m.elevator === 'yes') parts.push('лифт');
+  if (m.toilet === 'yes') parts.push('туалет');
   return parts.join(' · ');
 }
 
@@ -53,14 +86,33 @@ const MEASURE_TOOL = {
   functionDeclarations: [
     {
       name: 'save_measure',
-      description: 'Записать предварительный замер входа, когда цифры названы и координатор согласен.',
+      description: 'Записать факты входа и здания в карточку объекта, когда они названы и координатор согласен.',
       parameters: {
         type: 'OBJECT',
         properties: {
+          name: { type: 'STRING', description: 'Название места — ТОЛЬКО если человек сам назвал его голосом.' },
+          category: {
+            type: 'STRING',
+            description: 'Категория — ТОЛЬКО если человек назвал её голосом: health, food, shops, government, bank_post, education, leisure, tourism, accommodation, public_transport, sport.',
+          },
           steps: { type: 'INTEGER', description: 'Сколько ступеней ведёт к двери; 0, если ступеней нет.' },
           step_height_cm: { type: 'INTEGER', description: 'Высота самой высокой ступени, сантиметры.' },
           door_width_cm: { type: 'INTEGER', description: 'Ширина дверного проёма, сантиметры.' },
-          note: { type: 'STRING', description: 'Короткое замечание о входе.' },
+          ramp: {
+            type: 'STRING',
+            description: 'Пандус: none (нет), permanent (стационарный), portable_available (приставной в наличии), portable_on_request (приставной по запросу), lift (подъёмник).',
+          },
+          elevator: { type: 'STRING', description: 'Лифт: yes или no.' },
+          accessible_parking: { type: 'STRING', description: 'Доступная парковка рядом: yes или no.' },
+          inside_steps: { type: 'STRING', description: 'Ступени или пороги внутри: yes или no.' },
+          inside_doors_wide: { type: 'STRING', description: 'Широкие проходы внутри от 80 см: yes или no.' },
+          toilet: { type: 'STRING', description: 'Туалет для посетителей: yes или no.' },
+          toilet_accessible: { type: 'STRING', description: 'Доступность туалета: yes, partial или no.' },
+          toilet_grab_bars: { type: 'STRING', description: 'Поручни в туалете: yes или no.' },
+          toilet_door_wide: { type: 'STRING', description: 'Широкая дверь туалета от 80 см: yes или no.' },
+          hand_wash: { type: 'STRING', description: 'Удобная раковина: yes или no.' },
+          toilet_note: { type: 'STRING', description: 'Короткое замечание о туалете.' },
+          note: { type: 'STRING', description: 'Короткое замечание о входе или поручнях.' },
         },
       },
     },
@@ -95,16 +147,74 @@ function wholeIn(value: unknown, min: number, max: number): number | null {
   return rounded >= min && rounded <= max ? rounded : null;
 }
 
+function oneOf<T extends string>(value: unknown, allowed: readonly T[]): T | null {
+  return typeof value === 'string' && (allowed as readonly string[]).includes(value) ? (value as T) : null;
+}
+
+const RAMPS: readonly LiveRamp[] = ['none', 'permanent', 'portable_available', 'portable_on_request', 'lift'];
+const YES_NO: readonly LiveYesNo[] = ['yes', 'no'];
+const TOILET_ACC: readonly LiveToiletAcc[] = ['yes', 'partial', 'no'];
+const CATEGORIES = [
+  'health', 'food', 'shops', 'government', 'bank_post', 'education',
+  'leisure', 'tourism', 'accommodation', 'public_transport', 'sport',
+] as const;
+
 /** Аргументы функции от модели → замер; всё вне пределов базы отбрасывается. */
 export function measureFromArgs(args: unknown): LiveMeasure {
   const a = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>;
+  const name = typeof a.name === 'string' ? a.name.trim().slice(0, 120) : '';
   const note = typeof a.note === 'string' ? a.note.trim().slice(0, 300) : '';
+  const toiletNote = typeof a.toilet_note === 'string' ? a.toilet_note.trim().slice(0, 300) : '';
   return {
+    name: name || null,
+    category: oneOf(a.category, CATEGORIES),
     steps: wholeIn(a.steps, 0, 60),
     stepHeightCm: wholeIn(a.step_height_cm, 0, 100),
     doorWidthCm: wholeIn(a.door_width_cm, 30, 500),
+    ramp: oneOf(a.ramp, RAMPS),
+    elevator: oneOf(a.elevator, YES_NO),
+    accessibleParking: oneOf(a.accessible_parking, YES_NO),
+    insideSteps: oneOf(a.inside_steps, YES_NO),
+    insideDoorsWide: oneOf(a.inside_doors_wide, YES_NO),
+    toilet: oneOf(a.toilet, YES_NO),
+    toiletAccessible: oneOf(a.toilet_accessible, TOILET_ACC),
+    toiletGrabBars: oneOf(a.toilet_grab_bars, YES_NO),
+    toiletDoorWide: oneOf(a.toilet_door_wide, YES_NO),
+    handWash: oneOf(a.hand_wash, YES_NO),
+    toiletNote: toiletNote || null,
     note: note || null,
   };
+}
+
+/** Снять текущий кадр из живого видеопотока как JPEG File для фотогалереи места. */
+export function captureVideoFrame(video: HTMLVideoElement, maxSide = 1280): Promise<File | null> {
+  return new Promise((resolve) => {
+    if (!video.videoWidth || !video.videoHeight) {
+      resolve(null);
+      return;
+    }
+    const scale = Math.min(1, maxSide / Math.max(video.videoWidth, video.videoHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      resolve(null);
+      return;
+    }
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          resolve(null);
+          return;
+        }
+        resolve(new File([blob], `live-${Date.now()}.jpg`, { type: 'image/jpeg' }));
+      },
+      'image/jpeg',
+      0.85,
+    );
+  });
 }
 
 /** Звук микрофона с частотой устройства → 16 кГц (усреднение соседних отсчётов). */
@@ -234,6 +344,98 @@ export function primeLiveAudio(): AudioContext | null {
  * камеру и звук только по действию человека. `primed` это звук, приготовленный
  * в самом нажатии через primeLiveAudio.
  */
+/**
+ * Встроенный AudioWorklet: понижает частоту микрофона до 16 кГц и режет на
+ * 16-битный PCM порциями ~250 мс в отдельном аудио-потоке, не тормозя UI на iPhone.
+ */
+const WORKLET_SRC = `
+class Pcm16Worklet extends AudioWorkletProcessor {
+  constructor(opts) {
+    super();
+    this.targetRate = (opts && opts.processorOptions && opts.processorOptions.targetRate) || 16000;
+    this.ratio = sampleRate / this.targetRate;
+    this.chunkSamples = Math.round(this.targetRate * 0.25);
+    this.out = new Int16Array(this.chunkSamples);
+    this.outIdx = 0;
+    this.phase = 0;
+    this.acc = 0;
+    this.accCount = 0;
+  }
+  process(inputs) {
+    const ch = inputs[0] && inputs[0][0];
+    if (!ch) return true;
+    for (let i = 0; i < ch.length; i++) {
+      this.acc += ch[i];
+      this.accCount += 1;
+      this.phase += 1;
+      if (this.phase >= this.ratio) {
+        this.phase -= this.ratio;
+        const avg = this.accCount > 0 ? this.acc / this.accCount : ch[i];
+        this.acc = 0;
+        this.accCount = 0;
+        const s = Math.max(-1, Math.min(1, avg));
+        this.out[this.outIdx++] = s < 0 ? s * 0x8000 : s * 0x7fff;
+        if (this.outIdx >= this.chunkSamples) {
+          const copy = this.out.slice(0);
+          this.port.postMessage(copy.buffer, [copy.buffer]);
+          this.outIdx = 0;
+        }
+      }
+    }
+    return true;
+  }
+}
+registerProcessor('goapsny-pcm16', Pcm16Worklet);
+`;
+
+async function attachMicCapture(
+  audioContext: AudioContext,
+  source: MediaStreamAudioSourceNode,
+  onPcm: (pcm: Uint8Array) => void,
+): Promise<() => void> {
+  if (audioContext.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
+    const blobUrl = URL.createObjectURL(new Blob([WORKLET_SRC], { type: 'application/javascript' }));
+    try {
+      await audioContext.audioWorklet.addModule(blobUrl);
+      const node = new AudioWorkletNode(audioContext, 'goapsny-pcm16', {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        processorOptions: { targetRate: MIC_RATE },
+      });
+      const silent = audioContext.createGain();
+      silent.gain.value = 0;
+      node.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
+        if (event.data instanceof ArrayBuffer) onPcm(new Uint8Array(event.data));
+      };
+      source.connect(node);
+      node.connect(silent);
+      silent.connect(audioContext.destination);
+      return () => {
+        node.port.onmessage = null;
+        try { source.disconnect(node); node.disconnect(); silent.disconnect(); } catch { /* ignore */ }
+        URL.revokeObjectURL(blobUrl);
+      };
+    } catch {
+      URL.revokeObjectURL(blobUrl);
+    }
+  }
+  // Запасной путь, если AudioWorklet недоступен: крупный буфер 16384 (~340 мс).
+  const processor = audioContext.createScriptProcessor(16384, 1, 1);
+  const silent = audioContext.createGain();
+  silent.gain.value = 0;
+  processor.onaudioprocess = (event) => {
+    const pcm = floatToPcm16(downsample(event.inputBuffer.getChannelData(0), audioContext.sampleRate));
+    onPcm(pcm);
+  };
+  source.connect(processor);
+  processor.connect(silent);
+  silent.connect(audioContext.destination);
+  return () => {
+    processor.onaudioprocess = null;
+    try { source.disconnect(); processor.disconnect(); silent.disconnect(); } catch { /* ignore */ }
+  };
+}
+
 export async function startLive(
   token: string,
   model: string,
@@ -249,14 +451,43 @@ export async function startLive(
   const audioContext = primed ?? new (Ctor as AudioContextCtor)();
   void audioContext.resume().catch(() => undefined);
 
+  // Останавливаем синтез речи браузера, чтобы iOS mediaserverd не конфликтовал с микрофоном.
+  if (typeof window !== 'undefined' && typeof window.speechSynthesis !== 'undefined') {
+    try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
+  }
+
   let stream: MediaStream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
+    const mediaPromise = navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 },
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } },
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 15, max: 20 } },
     });
-  } catch {
+    let timedOut = false;
+    stream = await new Promise<MediaStream>((resolve, reject) => {
+      const timer = window.setTimeout(() => {
+        timedOut = true;
+        reject(new Error('timeout'));
+      }, MEDIA_TIMEOUT_MS);
+      mediaPromise.then(
+        (s) => {
+          window.clearTimeout(timer);
+          if (timedOut) {
+            s.getTracks().forEach((t) => t.stop());
+            return;
+          }
+          resolve(s);
+        },
+        (e) => {
+          window.clearTimeout(timer);
+          if (!timedOut) reject(e);
+        },
+      );
+    });
+  } catch (err) {
     void audioContext.close().catch(() => undefined);
+    if (err instanceof Error && err.message === 'timeout') {
+      throw new Error('Камера и микрофон не ответили вовремя. Закройте другие вкладки с камерой и попробуйте снова.');
+    }
     throw new Error('Нет доступа к микрофону и камере. Разрешите их в настройках браузера.');
   }
   video.srcObject = stream;
@@ -270,36 +501,46 @@ export async function startLive(
   let ready = false;
   let playAt = 0;
   const playing = new Set<AudioBufferSourceNode>();
-  const socket = new WebSocket(`${LIVE_WS_URL}?access_token=${encodeURIComponent(token)}`);
-  const send = (message: unknown) => {
-    if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+  let socket: WebSocket | null = null;
+  const send = (message: unknown, droppable = false) => {
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    if (droppable && socket.bufferedAmount > MAX_WS_BUFFERED) return;
+    socket.send(JSON.stringify(message));
   };
 
   const source = audioContext.createMediaStreamSource(stream);
-  // ScriptProcessor устарел, но работает в Safari на iPhone без отдельного файла-обработчика.
-  const processor = audioContext.createScriptProcessor(4096, 1, 1);
-  const silent = audioContext.createGain();
-  silent.gain.value = 0;
-  processor.onaudioprocess = (event) => {
+  const detachMic = await attachMicCapture(audioContext, source, (pcm) => {
     if (!ready || stopped) return;
-    const pcm = floatToPcm16(downsample(event.inputBuffer.getChannelData(0), audioContext.sampleRate));
-    send({ realtimeInput: { audio: { data: bytesToBase64(pcm), mimeType: `audio/pcm;rate=${MIC_RATE}` } } });
-  };
-  source.connect(processor);
-  processor.connect(silent);
-  silent.connect(audioContext.destination);
+    send({ realtimeInput: { audio: { data: bytesToBase64(pcm), mimeType: `audio/pcm;rate=${MIC_RATE}` } } }, true);
+  });
+
+  // Создаём WebSocket строго ПОСЛЕ await attachMicCapture, чтобы onopen не сработал до подписки.
+  socket = new WebSocket(`${LIVE_WS_URL}?access_token=${encodeURIComponent(token)}`);
 
   const canvas = document.createElement('canvas');
+  let encodingFrame = false;
   const frameTimer = window.setInterval(() => {
-    if (!ready || stopped || !video.videoWidth) return;
+    if (!ready || stopped || encodingFrame || !video.videoWidth) return;
+    if (!socket || socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > MAX_WS_BUFFERED) return;
     const scale = Math.min(1, FRAME_MAX_SIDE / Math.max(video.videoWidth, video.videoHeight));
     canvas.width = Math.round(video.videoWidth * scale);
     canvas.height = Math.round(video.videoHeight * scale);
     const context = canvas.getContext('2d');
     if (!context) return;
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const data = canvas.toDataURL('image/jpeg', 0.6).split(',')[1];
-    if (data) send({ realtimeInput: { video: { data, mimeType: 'image/jpeg' } } });
+    encodingFrame = true;
+    canvas.toBlob(
+      (blob) => {
+        encodingFrame = false;
+        if (!blob || stopped || !ready) return;
+        void blob.arrayBuffer().then((buf) => {
+          if (stopped || !ready) return;
+          send({ realtimeInput: { video: { data: bytesToBase64(new Uint8Array(buf)), mimeType: 'image/jpeg' } } }, true);
+        });
+      },
+      'image/jpeg',
+      0.55,
+    );
   }, FRAME_INTERVAL_MS);
 
   const hush = () => {
@@ -336,17 +577,10 @@ export async function startLive(
     window.clearInterval(frameTimer);
     window.clearTimeout(readyTimer);
     hush();
-    processor.onaudioprocess = null;
-    try {
-      source.disconnect();
-      processor.disconnect();
-      silent.disconnect();
-    } catch {
-      // Узлы уже отключены.
-    }
+    detachMic();
     stream.getTracks().forEach((track) => track.stop());
     video.srcObject = null;
-    if (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING) socket.close(1000);
+    if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) socket.close(1000);
     void audioContext.close().catch(() => undefined);
     handlers.onState('ended');
   };

@@ -17,7 +17,7 @@ set -euo pipefail
 PROJECT="${VERCEL_PROJECT:-goapsny-mvp}"
 SCOPE="${VERCEL_SCOPE:-alkhas72s-projects}"
 DEEPSEEK_MODEL="${DEEPSEEK_MODEL:-deepseek-flash}"
-GEMINI_LIVE_MODEL="${GEMINI_LIVE_MODEL:-gemini-3.8-live}"
+GEMINI_LIVE_MODEL="${GEMINI_LIVE_MODEL:-gemini-4-live}"
 cd "$(dirname "$0")/.."
 
 step() { printf '\n== %s\n' "$1"; }

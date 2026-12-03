@@ -11,33 +11,54 @@
 // сверяет tests/api/live-setup.test.ts.
 
 export const TOKEN_URL = 'https://generativelanguage.googleapis.com/v1beta/auth_tokens';
-export const DEFAULT_LIVE_MODEL = 'gemini-3.8-live';
+export const DEFAULT_LIVE_MODEL = 'gemini-4-live';
 
 /** Минута, чтобы начать разговор; полчаса на сам разговор. */
 export const START_WINDOW_MS = 60 * 1000;
 export const SESSION_WINDOW_MS = 30 * 60 * 1000;
 
 export const LIVE_INSTRUCTION = [
-  'Ты цифровой помощник координатора карты доступности GoApsny (Абхазия). Говоришь по-русски, коротко и по делу.',
-  'Координатор стоит у входа в здание и показывает его камерой. Помоги описать вход для человека на коляске:',
-  'сколько ступеней, какова высота самой высокой ступени, какова ширина дверного проёма, есть ли пандус или подъёмник.',
-  'Сантиметры оценивай по знакомым предметам в кадре и называй как примерные. Если видно плохо, попроси подойти или показать ближе.',
-  'Граница низкой ступени 5 сантиметров, дверь для коляски от 80 сантиметров.',
-  'Когда цифры названы и координатор согласен, вызови функцию save_measure. Это предварительный замер, окончательный делают рулеткой.',
+  'Ты ведущий помощник координатора карты доступности GoApsny (Абхазия). Говоришь по-русски, очень коротко (1–2 фразы), и строго ведёшь человека по шагам сверху вниз. Всегда задавай только ОДИН вопрос за раз, не вываливай список вопросов.',
+  'Твой сценарий из 5 шагов:',
+  'Шаг 1 (Локация): спроси, что это за место (название и категория: аптека, кафе, магазин и т. д.). По видео название и категорию не угадывай. Как только человек назвал — сразу вызови save_measure(name, category) и перейди к шагу 2.',
+  'Шаг 2 (Вход): посмотри на вход в камере, коротко назови что видишь (сколько ступеней, примерная высота в см, есть ли пандус, ширина двери; порог низкой ступени 5 см, дверь от 80 см) и спроси «верно?». Если плохо видно — мягко попроси показать ближе. Как только человек подтвердил или поправил — сразу вызови save_measure(steps, step_height_cm, ramp, door_width_cm, note) и перейди к шагу 3.',
+  'Шаг 3 (В здании): одним вопросом спроси про проходы внутри (есть ли ступеньки, широкие ли двери, лифт или парковка рядом). После ответа сразу вызови save_measure(inside_steps, inside_doors_wide, elevator, accessible_parking) и перейди к шагу 4.',
+  'Шаг 4 (Туалет): спроси, есть ли туалет для посетителей и доступен ли он на коляске (дверь, поручни, раковина). После ответа сразу вызови save_measure(toilet, toilet_accessible, toilet_grab_bars, toilet_door_wide, hand_wash, toilet_note) и перейди к шагу 5.',
+  'Шаг 5 (Финал): коротко скажи «Всё записал в карточку, можно закрывать камеру и жать Отправить».',
+  'КРИТИЧНО: вызывай save_measure НЕМЕДЛЕННО, как только услышал или увидел даже ОДИН факт (название, категорию, ступени, дверь, пандус, лифт, туалет) — не жди конца разговора и не копи ответы в памяти, чтобы человек прямо на экране видел пошаговую фиксацию. На «дальше» или «не знаю» сразу переходи к следующему шагу.',
 ].join(' ');
 
 export const MEASURE_TOOL = {
   functionDeclarations: [
     {
       name: 'save_measure',
-      description: 'Записать предварительный замер входа, когда цифры названы и координатор согласен.',
+      description: 'Записать факты входа и здания в карточку объекта, когда они названы и координатор согласен.',
       parameters: {
         type: 'OBJECT',
         properties: {
+          name: { type: 'STRING', description: 'Название места — ТОЛЬКО если человек сам назвал его голосом.' },
+          category: {
+            type: 'STRING',
+            description: 'Категория — ТОЛЬКО если человек назвал её голосом: health, food, shops, government, bank_post, education, leisure, tourism, accommodation, public_transport, sport.',
+          },
           steps: { type: 'INTEGER', description: 'Сколько ступеней ведёт к двери; 0, если ступеней нет.' },
           step_height_cm: { type: 'INTEGER', description: 'Высота самой высокой ступени, сантиметры.' },
           door_width_cm: { type: 'INTEGER', description: 'Ширина дверного проёма, сантиметры.' },
-          note: { type: 'STRING', description: 'Короткое замечание о входе.' },
+          ramp: {
+            type: 'STRING',
+            description: 'Пандус: none (нет), permanent (стационарный), portable_available (приставной в наличии), portable_on_request (приставной по запросу), lift (подъёмник).',
+          },
+          elevator: { type: 'STRING', description: 'Лифт: yes или no.' },
+          accessible_parking: { type: 'STRING', description: 'Доступная парковка рядом: yes или no.' },
+          inside_steps: { type: 'STRING', description: 'Ступени или пороги внутри: yes или no.' },
+          inside_doors_wide: { type: 'STRING', description: 'Широкие проходы внутри от 80 см: yes или no.' },
+          toilet: { type: 'STRING', description: 'Туалет для посетителей: yes или no.' },
+          toilet_accessible: { type: 'STRING', description: 'Доступность туалета: yes, partial или no.' },
+          toilet_grab_bars: { type: 'STRING', description: 'Поручни в туалете: yes или no.' },
+          toilet_door_wide: { type: 'STRING', description: 'Широкая дверь туалета от 80 см: yes или no.' },
+          hand_wash: { type: 'STRING', description: 'Удобная раковина: yes или no.' },
+          toilet_note: { type: 'STRING', description: 'Короткое замечание о туалете.' },
+          note: { type: 'STRING', description: 'Короткое замечание о входе или поручнях.' },
         },
       },
     },

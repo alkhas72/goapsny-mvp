@@ -11,8 +11,8 @@ import {
 
 describe('Gemini Live: сообщения', () => {
   it('первое сообщение: модель, голосовой ответ, указание, функция замера, расшифровки', () => {
-    const { setup } = setupMessage('gemini-3.8-live', 'Говори коротко') as { setup: Record<string, unknown> };
-    expect(setup.model).toBe('models/gemini-3.8-live');
+    const { setup } = setupMessage('gemini-4-live', 'Говори коротко') as { setup: Record<string, unknown> };
+    expect(setup.model).toBe('models/gemini-4-live');
     expect(setup.generationConfig).toEqual({ responseModalities: ['AUDIO'] });
     expect(setup.systemInstruction).toEqual({ parts: [{ text: 'Говори коротко' }] });
     expect(setup.inputAudioTranscription).toEqual({});
@@ -49,16 +49,37 @@ describe('Gemini Live: сообщения', () => {
   });
 
   it('замер от модели: вне пределов базы отбрасывается', () => {
-    expect(measureFromArgs({ steps: 2, step_height_cm: 14.6, door_width_cm: '85', note: ' Крыльцо ' })).toEqual({
+    expect(
+      measureFromArgs({
+        steps: 2,
+        step_height_cm: 14.6,
+        door_width_cm: '85',
+        ramp: 'permanent',
+        elevator: 'yes',
+        toilet: 'yes',
+        toilet_accessible: 'partial',
+        toilet_grab_bars: 'no',
+        note: ' Крыльцо ',
+      }),
+    ).toMatchObject({
       steps: 2,
       stepHeightCm: 15,
       doorWidthCm: 85,
+      ramp: 'permanent',
+      elevator: 'yes',
+      toilet: 'yes',
+      toiletAccessible: 'partial',
+      toiletGrabBars: 'no',
       note: 'Крыльцо',
     });
-    expect(measureFromArgs({ steps: -1, step_height_cm: 900, door_width_cm: 5 })).toEqual({
+    expect(
+      measureFromArgs({ steps: -1, step_height_cm: 900, door_width_cm: 5, ramp: 'bogus', elevator: 'maybe' }),
+    ).toMatchObject({
       steps: null,
       stepHeightCm: null,
       doorWidthCm: null,
+      ramp: null,
+      elevator: null,
       note: null,
     });
     expect(measureFromArgs(undefined).steps).toBeNull();

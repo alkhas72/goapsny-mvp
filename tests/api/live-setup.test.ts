@@ -6,7 +6,7 @@ import { LIVE_INSTRUCTION, setupMessage } from '../../src/services/geminiLive';
 describe('настройка Gemini Live: сервер и браузер говорят одно', () => {
   it('настройка в токене равна первому сообщению браузера', () => {
     expect(SERVER_INSTRUCTION).toBe(LIVE_INSTRUCTION);
-    expect(liveSetup('gemini-3.8-live')).toEqual((setupMessage('gemini-3.8-live') as { setup: unknown }).setup);
+    expect(liveSetup('gemini-4-live')).toEqual((setupMessage('gemini-4-live') as { setup: unknown }).setup);
   });
 
   it('голосовой ответ задан в generationConfig, как в справочнике Google', () => {
