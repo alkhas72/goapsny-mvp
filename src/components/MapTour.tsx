@@ -3,64 +3,58 @@ import { createPortal } from 'react-dom';
 import { calloutPlace, fitsFrame, sameRect, toFrame, type CalloutPlace } from '../utils/calloutPlace';
 
 /**
- * Названия кружков карты (слово Алхаса 30.11).
+ * Знакомство с картой и названия кружков.
  *
- * При первом входе путеводитель по очереди подсвечивает каждый кружок и
- * ставит рядом выноску с хвостиком к нему; касание в любом месте ведёт
- * дальше, кнопок нет. Кружок со своим окном открывает его вторым касанием. И потом при каждом нажатии на кружок название снова коротко
- * выезжает рядом, как «GoApsny» у логотипа.
+ * При первом входе знакомство показывает три зоны экрана, по одной выноске
+ * с хвостиком на зону; касание в любом месте ведёт дальше, кнопок нет
+ * (слова Алхаса 30.11 и 3.12). И потом при каждом нажатии на кружок его
+ * название коротко выезжает рядом, как «GoApsny» у логотипа.
  */
-/** Что показать на шаге знакомства: кружок открывается и показывает своё. */
-export type TourShow = 'add' | 'place' | 'search' | 'menu' | 'view' | 'cabinet';
-
 export interface ControlName {
   selector: string;
   name: string;
-  /** Одна строка в знакомстве: что человек найдёт за кружком. */
-  hint: string;
-  show?: TourShow;
 }
 
-// Название и строка под ним — по образцу подсказок Garmin Connect и Binance
-// в Mobbin (заголовок, одна строка о том, что внутри, номер шага).
+// Название кружка коротко выезжает при нажатии на него.
 export const CONTROL_NAMES: ControlName[] = [
+  { selector: '.map-pin-button', name: 'Место' },
+  { selector: '.public-search-btn', name: 'Поиск' },
+  { selector: '.public-top-rail [aria-label="Меню"]', name: 'Меню' },
+  { selector: '.map-view-toggle', name: 'Вид карты' },
+  { selector: '.maplibregl-ctrl-group', name: 'Масштаб' },
+  { selector: '.gps-locate-btn', name: 'Где я' },
+  { selector: '.lv-dome, .public-add-btn', name: 'Добавить место' },
+  { selector: '.footer-cabinet-btn', name: 'Кабинет' },
+];
+
+/** Один вывод знакомства: зона экрана целиком, а не отдельный кружок. */
+export interface TourStep {
+  /** Кружки зоны: подсветка обнимает все, что видны. */
+  selectors: string[];
+  name: string;
+  hint: string;
+}
+
+// Алхас, 3.12: не больше трёх-четырёх выводов, родственное вместе. Три зоны
+// экрана: слева цвета, внизу действия, вверху поиск и настройки. Образцы в
+// Mobbin: MD Vinyl и monday.com (три шага со счётчиком), Grab (одна выноска
+// на группу кнопок).
+export const TOUR_STEPS: TourStep[] = [
   {
-    selector: '.map-pin-button',
-    name: 'Место',
-    hint: 'Цвет кружка — доступность: зелёный — можно заехать, жёлтый — частично, красный — нет.',
-    show: 'place',
+    selectors: ['.map-legend-light', '.map-legend-ramp'],
+    name: 'Цвет — доступность',
+    hint: 'Зелёный: можно заехать. Жёлтый: частично. Красный: нет. Фиолетовый: есть приставной пандус.',
   },
   {
-    selector: '.public-search-btn',
-    name: 'Поиск',
-    hint: 'Найдите место по названию или улице и отберите только доступные.',
-    show: 'search',
-  },
-  {
-    selector: '.public-top-rail [aria-label="Меню"]',
-    name: 'Меню',
-    hint: 'Добавить локацию, заказать мобильный пандус, сменить фон.',
-    show: 'menu',
-  },
-  {
-    selector: '.map-view-toggle',
-    name: 'Вид карты',
-    hint: 'Светлая или тёмная карта, объёмные дома и время суток.',
-    show: 'view',
-  },
-  { selector: '.maplibregl-ctrl-group', name: 'Масштаб', hint: 'Приблизить или отдалить карту.' },
-  { selector: '.gps-locate-btn', name: 'Где я', hint: 'Покажет на карте, где вы сейчас.' },
-  {
-    selector: '.lv-dome, .public-add-btn',
+    // Алхас, 3.12: добавление связано с кабинетом, «где я» сюда не входит.
+    selectors: ['.lv-dome, .public-add-btn', '.footer-cabinet-btn'],
     name: 'Добавить место',
-    hint: 'Сфотографируйте вход, и место появится на карте после проверки.',
-    show: 'add',
+    hint: 'Сфотографируйте вход, и место появится на карте. Слева кабинет: там остаются все места, которые вы добавили.',
   },
   {
-    selector: '.footer-cabinet-btn',
-    name: 'Кабинет',
-    hint: 'Ваши добавленные места и то, что ещё на проверке.',
-    show: 'cabinet',
+    selectors: ['.public-search-btn', '.public-top-rail [aria-label="Меню"]', '.map-view-toggle'],
+    name: 'Поиск, меню, вид карты',
+    hint: 'Найдите место по названию или улице, закажите пандус, смените вид карты.',
   },
 ];
 
@@ -124,6 +118,29 @@ function pickTarget(selector: string, frame: DOMRect, keep: HTMLElement | null):
   return best;
 }
 
+/** Зона шага: прямоугольник, который обнимает все её кружки на экране. */
+function zoneRect(selectors: string[], frame: DOMRect): Box | null {
+  let box: Box | null = null;
+  for (const selector of selectors) {
+    const node = pickTarget(selector, frame, null);
+    if (!node) continue;
+    const r = toFrame(node.getBoundingClientRect(), frame);
+    if (!box) {
+      box = r;
+      continue;
+    }
+    const left = Math.min(box.left, r.left);
+    const top = Math.min(box.top, r.top);
+    box = {
+      left,
+      top,
+      width: Math.max(box.left + box.width, r.left + r.width) - left,
+      height: Math.max(box.top + box.height, r.top + r.height) - top,
+    };
+  }
+  return box;
+}
+
 /** Куда выдвинуть название: от правого столбика влево, от левого вправо, над серединой. */
 export function labelPlace(rect: DOMRect | { top: number; left: number; width: number; height: number }, viewport: number) {
   const cx = rect.left + rect.width / 2;
@@ -157,7 +174,7 @@ function TourCard({
   rect,
   frame,
 }: {
-  item: ControlName;
+  item: { name: string; hint: string };
   step: number;
   total: number;
   rect: Box;
@@ -195,80 +212,57 @@ function TourCard({
   );
 }
 
-export function MapTour({
-  items = CONTROL_NAMES,
-  onShow,
-  onHide,
-  onDone,
-}: {
-  items?: ControlName[];
-  onShow?: (show: TourShow, target: HTMLElement | null) => void;
-  onHide?: () => void;
-  onDone: () => void;
-}) {
+export function MapTour({ items = TOUR_STEPS, onDone }: { items?: TourStep[]; onDone: () => void }) {
   const [index, setIndex] = useState(0);
-  // Кружок шага и рамка знакомства; пока кружок не встал на место, показывать не на что.
+  // Зона шага и рамка знакомства; пока зона не встала на место, показывать не на что.
   const [spot, setSpot] = useState<{ rect: Box; frame: { width: number; height: number } } | null>(null);
-  // Сначала выноска показывает на кружок, по касанию кружок открывает своё окно.
-  const [opened, setOpened] = useState(false);
   const frameRef = useRef<HTMLDivElement>(null);
-  const targetRef = useRef<HTMLElement | null>(null);
-  // Обработчики в ссылках: шаг срабатывает один раз на смену номера,
-  // а не на каждую перерисовку карты.
-  const handlers = useRef({ onShow, onHide, onDone });
+  const onDoneRef = useRef(onDone);
   useLayoutEffect(() => {
-    handlers.current = { onShow, onHide, onDone };
+    onDoneRef.current = onDone;
   });
 
   const done = index >= items.length;
   useEffect(() => {
     if (!done) return;
-    handlers.current.onHide?.();
     markTourSeen();
-    handlers.current.onDone();
+    onDoneRef.current();
   }, [done]);
 
-  // Кружок меряется каждый кадр: карта долетает, окна закрываются, панель
-  // браузера прячется, а выноска и подсветка всё это время держатся за кружок.
+  // Зона меряется каждый кадр: карта долетает, панель браузера прячется,
+  // а выноска и подсветка всё это время держатся за свои кружки.
   useEffect(() => {
-    if (done || opened) return;
-    const selector = items[index].selector;
+    if (done) return;
+    const selectors = items[index].selectors;
     const started = performance.now();
     let frameId = 0;
     let last: Box | null = null;
     let steady = 0;
     let shown: Box | null = null;
     let shownFrame = { width: 0, height: 0 };
-    let seenAt = 0;
-    targetRef.current = null;
 
     const tick = () => {
       frameId = requestAnimationFrame(tick);
       const frameNode = frameRef.current;
       if (!frameNode) return;
       const frameRect = frameNode.getBoundingClientRect();
-      const target = pickTarget(selector, frameRect, targetRef.current);
-      const now = performance.now();
-      if (!target) {
-        targetRef.current = null;
+      const rect = zoneRect(selectors, frameRect);
+      if (!rect) {
         last = null;
         steady = 0;
         if (shown) {
           shown = null;
           setSpot(null);
         }
-        // Кружка так и нет или он не останавливается: шаг пропускается.
-        if (now - (seenAt || started) > (seenAt ? WAIT_MOVING_MS : WAIT_MISSING_MS)) setIndex((i) => i + 1);
+        // Зоны так и нет на экране: шаг пропускается.
+        if (performance.now() - started > WAIT_MISSING_MS) setIndex((i) => i + 1);
         return;
       }
-      targetRef.current = target;
-      if (!seenAt) seenAt = now;
-      const rect = toFrame(target.getBoundingClientRect(), frameRect);
       steady = sameRect(rect, last) ? steady + 1 : 0;
       last = rect;
       if (!shown) {
         if (steady < STEADY_FRAMES) {
-          if (now - seenAt > WAIT_MOVING_MS) setIndex((i) => i + 1);
+          if (performance.now() - started > WAIT_MOVING_MS) setIndex((i) => i + 1);
           return;
         }
       } else if (sameRect(rect, shown) && frameRect.width === shownFrame.width && frameRect.height === shownFrame.height) {
@@ -283,41 +277,24 @@ export function MapTour({
       cancelAnimationFrame(frameId);
       setSpot(null);
     };
-  }, [index, items, opened, done]);
+  }, [index, items, done]);
 
   if (done) return null;
   const item = items[index];
   const pad = 6;
-  const next = () => {
-    if (opened) {
-      // Окно закрывается; следующий кружок подсветится, когда встанет на место.
-      handlers.current.onHide?.();
-      setOpened(false);
-      setIndex((i) => i + 1);
-      return;
-    }
-    // Пока кружок не найден, касание ничего не делает.
-    if (!spot) return;
-    if (item.show) {
-      // Выноска уходит, кружок открывает своё окно; следующее касание ведёт дальше.
-      setOpened(true);
-      handlers.current.onShow?.(item.show, targetRef.current);
-      return;
-    }
-    setIndex((i) => i + 1);
-  };
 
   return createPortal(
     <div
       ref={frameRef}
-      className={`map-tour${opened ? ' is-showing' : ''}`}
+      className="map-tour"
       role="dialog"
       aria-modal="true"
       aria-label={`Знакомство с картой: ${item.name}`}
       data-step={index}
-      onClick={next}
+      // Пока зона не найдена, касание ничего не делает; дальше одно касание — один шаг.
+      onClick={() => spot && setIndex((i) => i + 1)}
     >
-      {opened || !spot ? null : (
+      {spot && (
         <>
           <div
             className="map-tour-ring"

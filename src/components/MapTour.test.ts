@@ -125,3 +125,16 @@ describe('calloutPlace: метка места где угодно', () => {
     }
   });
 });
+
+describe('знакомство', () => {
+  it('не больше четырёх выводов, у каждого название и одна строка (Алхас, 3.12)', async () => {
+    const { TOUR_STEPS } = await import('./MapTour');
+    expect(TOUR_STEPS.length).toBeGreaterThanOrEqual(3);
+    expect(TOUR_STEPS.length).toBeLessThanOrEqual(4);
+    for (const step of TOUR_STEPS) {
+      expect(step.selectors.length).toBeGreaterThan(0);
+      expect(step.name.length).toBeGreaterThan(0);
+      expect(step.hint.length).toBeLessThanOrEqual(120);
+    }
+  });
+});

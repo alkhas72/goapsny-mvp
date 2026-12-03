@@ -3543,7 +3543,8 @@ button.nf-cell {
    каждый кадр: без перелёта между шагами. */
 .map-tour-ring {
   position: absolute;
-  border-radius: 999px;
+  /* Зона из нескольких кружков: скругление по кружку, а не овал. */
+  border-radius: 34px;
   box-shadow: 0 0 0 3px #eaf372, 0 0 0 9999px rgba(22, 24, 23, 0.4);
   pointer-events: none;
   animation: map-tour-fade 0.18s ease-out both;
