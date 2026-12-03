@@ -22,7 +22,7 @@ export const CONTROL_NAMES: ControlName[] = [
   { selector: '.public-top-rail [aria-label="Меню"]', name: 'Меню' },
   { selector: '.map-view-toggle', name: 'Вид карты' },
   { selector: '.maplibregl-ctrl-group', name: 'Масштаб' },
-  { selector: '.gps-locate-btn', name: 'Где я' },
+  { selector: '.gps-locate-btn', name: 'Найти себя' },
   { selector: '.lv-dome, .public-add-btn', name: 'Добавить место' },
   { selector: '.footer-cabinet-btn', name: 'Кабинет' },
 ];
@@ -40,6 +40,13 @@ export interface TourStep {
 // Mobbin: MD Vinyl и monday.com (три шага со счётчиком), Grab (одна выноска
 // на группу кнопок).
 export const TOUR_STEPS: TourStep[] = [
+  {
+    // Алхас, 3.12: «найти себя» вместе с плюсом и минусом, отдельным выводом
+    // и первым: без геолокации человек себя на карте не увидит.
+    selectors: ['.gps-locate-btn', '.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group'],
+    name: 'Найти себя',
+    hint: 'Разрешите геолокацию, и карта покажет, где вы. Плюс и минус меняют масштаб.',
+  },
   {
     selectors: ['.map-legend-light', '.map-legend-ramp'],
     // Алхас, 3.12: «просто светофор», слова те же, что у меток; коротко.
