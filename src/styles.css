@@ -3526,6 +3526,7 @@ button.nf-cell {
   position: fixed;
   inset: 0;
   z-index: 10000;
+  overflow: hidden;
   cursor: pointer;
 }
 
@@ -3538,12 +3539,20 @@ button.nf-cell {
   color: #161817;
 }
 
+/* Подсветка и выноска стоят внутри рамки знакомства и держатся за кружок
+   каждый кадр: без перелёта между шагами. */
 .map-tour-ring {
-  position: fixed;
-  border-radius: 999px;
-  box-shadow: 0 0 0 3px #eaf372, 0 0 0 9999px rgba(12, 14, 13, 0.6);
-  transition: all 0.25s ease;
+  position: absolute;
+  /* Зона из нескольких кружков: скругление по кружку, а не овал. */
+  border-radius: 34px;
+  box-shadow: 0 0 0 3px #eaf372, 0 0 0 9999px rgba(22, 24, 23, 0.4);
   pointer-events: none;
+  animation: map-tour-fade 0.18s ease-out both;
+}
+
+@keyframes map-tour-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 .map-name-tips {
@@ -3554,7 +3563,7 @@ button.nf-cell {
 }
 
 .map-name-tag {
-  position: fixed;
+  position: absolute;
   padding: 10px 16px;
   border-radius: 999px;
   background: #161817;
@@ -3571,13 +3580,15 @@ button.nf-cell {
 .map-name-tag.is-right { transform: translateY(-50%); transform-origin: left center; }
 .map-name-tag.is-top { transform: translate(-50%, -100%); transform-origin: center bottom; }
 
-/* Карточка шага знакомства: название, строка о том, что внутри, номер шага. */
+/* Выноска шага знакомства: название, строка о том, что внутри, номер шага
+   и хвостик к кружку, о котором она говорит (Алхас, 1.12). */
 .map-tour-card {
-  position: fixed;
+  position: absolute;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  width: min(260px, calc(100vw - 32px));
+  /* Ширина под самую длинную строку светофора: «Пурпурный — приставной пандус». */
+  width: min(272px, calc(100vw - 104px));
   padding: 14px 16px;
   border-radius: 18px;
   background: #161817;
@@ -3586,18 +3597,27 @@ button.nf-cell {
   pointer-events: none;
   animation: map-name-in 0.22s ease-out both;
 }
+.map-tour-card.is-measuring { visibility: hidden; animation: none; }
 .map-tour-card b { font-size: 17px; font-weight: 700; }
-.map-tour-card span { font-size: 15px; line-height: 1.35; color: rgba(255, 255, 255, 0.86); }
+.map-tour-card span { font-size: 14px; line-height: 1.4; color: rgba(255, 255, 255, 0.86); white-space: pre-line; }
 .map-tour-card small { margin-top: 4px; font-size: 13px; color: #eaf372; }
-.map-tour-card.is-left { transform: translateY(-50%); transform-origin: right center; }
-.map-tour-card.is-right { transform: translateY(-50%); transform-origin: left center; }
-.map-tour-card.is-top { transform: translate(-50%, -100%); transform-origin: center bottom; }
-.map-tour-card.is-banner {
-  top: calc(16px + env(safe-area-inset-top, 0px));
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(340px, calc(100vw - 32px));
+.map-tour-card.is-below { transform-origin: center top; }
+.map-tour-card.is-above { transform-origin: center bottom; }
+.map-tour-card.is-left { transform-origin: right center; }
+.map-tour-card.is-right { transform-origin: left center; }
+
+.map-tour-tail {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-radius: 3px;
+  background: #161817;
+  rotate: 45deg;
 }
+.map-tour-card.is-below .map-tour-tail { top: -7px; margin-left: -9px; }
+.map-tour-card.is-above .map-tour-tail { bottom: -7px; margin-left: -9px; }
+.map-tour-card.is-left .map-tour-tail { right: -7px; margin-top: -9px; }
+.map-tour-card.is-right .map-tour-tail { left: -7px; margin-top: -9px; }
 
 @keyframes map-name-in {
   from { opacity: 0; scale: 0.6; }

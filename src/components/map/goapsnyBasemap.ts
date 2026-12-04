@@ -10,6 +10,7 @@
  */
 import { layers, namedFlavor, type Flavor } from '@protomaps/basemaps';
 import type { StyleSpecification } from 'maplibre-gl';
+import { NATURE_KINDS, POI_ICON_BY_KIND, POI_KINDS, poiImageId } from './poiKinds';
 
 export type BasemapTheme = 'light' | 'dark';
 
@@ -464,8 +465,8 @@ export function resolveVariant(): BasemapVariant {
 type Layer = StyleSpecification['layers'][number];
 
 /**
- * POI sprite icons are full-colour (green parks, pink theatres) and would
- * compete with the status pins; keep POI names as quiet text only.
+ * Природа и ориентиры (пляж, парк, вершина) остаются тихой подписью без
+ * значка: цветные значки спрайта спорили бы с пинами статуса.
  */
 function quietPois(layer: Layer): Layer {
   if (layer.id !== 'pois' || layer.type !== 'symbol') return layer;
@@ -475,7 +476,76 @@ function quietPois(layer: Layer): Layer {
   layout['text-offset'] = [0, 0];
   layout['text-anchor'] = 'center';
   layout['text-justify'] = 'center';
-  return { ...layer, layout };
+  return {
+    ...layer,
+    filter: [
+      'all',
+      ['in', ['get', 'kind'], ['literal', [...NATURE_KINDS]]],
+      ['>=', ['zoom'], ['get', 'min_zoom']],
+    ],
+    layout,
+  } as Layer;
+}
+
+export interface PoiColors {
+  /** Плашка значка и название. */
+  ink: string;
+  /** Контур значка на плашке и ореол названия. */
+  paper: string;
+}
+
+/** С какого приближения видно заведение: на шаг раньше, чем в выгрузке, но не раньше 14. */
+export const POI_FIRST_ZOOM = 14;
+
+/**
+ * Заведения из OpenStreetMap (кафе, аптеки, банки, гостиницы…): значок на
+ * спокойной плашке и название. Данные уже лежат в слое `pois` нашего файла
+ * карты; раньше из них показывалась часть видов и только подписью. Цвет один,
+ * нейтральный: зелёный, жёлтый и красный остаются за пинами доступности.
+ */
+export function placesLayer(base: Layer, colors: PoiColors): Layer {
+  const icons = [...new Set(Object.values(POI_ICON_BY_KIND))];
+  const iconImage: (string | string[])[] = [];
+  for (const icon of icons) {
+    iconImage.push(
+      POI_KINDS.filter((kind) => POI_ICON_BY_KIND[kind] === icon),
+      poiImageId(icon, colors.ink, colors.paper),
+    );
+  }
+  const fallback = poiImageId('store', colors.ink, colors.paper);
+  const baseLayout = (base.type === 'symbol' ? base.layout : undefined) ?? {};
+  return {
+    id: 'pois_places',
+    type: 'symbol',
+    source: SOURCE_ID,
+    'source-layer': 'pois',
+    minzoom: POI_FIRST_ZOOM,
+    filter: [
+      'all',
+      ['in', ['get', 'kind'], ['literal', [...POI_KINDS]]],
+      ['>=', ['zoom'], ['max', POI_FIRST_ZOOM, ['-', ['get', 'min_zoom'], 1]]],
+    ],
+    layout: {
+      'symbol-sort-key': ['get', 'min_zoom'],
+      'icon-image': ['match', ['get', 'kind'], ...iconImage, fallback],
+      'icon-size': ['interpolate', ['linear'], ['zoom'], 14, 0.8, 17, 1],
+      'icon-padding': 3,
+      'text-field': baseLayout['text-field'],
+      'text-font': baseLayout['text-font'],
+      'text-size': ['interpolate', ['linear'], ['zoom'], 14, 10.5, 17, 12, 19, 14],
+      'text-max-width': 7,
+      'text-variable-anchor': ['top', 'right', 'left'],
+      'text-radial-offset': 1.05,
+      'text-justify': 'auto',
+      'text-optional': true,
+      'text-padding': 3,
+    },
+    paint: {
+      'text-color': colors.ink,
+      'text-halo-color': colors.paper,
+      'text-halo-width': 1.2,
+    },
+  } as unknown as Layer;
 }
 
 /** Extruded buildings; OSM height where mapped, else a low Sukhum default. */
@@ -566,20 +636,26 @@ export function buildGoApsnyStyle(theme: BasemapTheme, options: BasemapOptions =
   let sprite: 'light' | 'dark';
   let solid = false;
   let extrusionColor: string;
+  let poiColors: PoiColors;
   if (variant === 'mono') {
     const tokens = paletteTokens(palette, presetId);
     flavor = monoFlavor(tokens);
     sprite = preset.sprite;
     extrusionColor = tokens.building3d;
+    poiColors = { ink: mix(tokens.label, tokens.labelStrong, 0.45), paper: tokens.halo };
   } else {
     const spec = VARIANTS[variant];
     flavor = spec.flavor;
     sprite = spec.sprite;
     solid = spec.solidBuildings;
     extrusionColor = spec.flavor.buildings;
+    poiColors = { ink: spec.flavor.pois?.slategray ?? spec.flavor.city_label, paper: spec.flavor.earth };
   }
 
-  let styleLayers = (layers(SOURCE_ID, flavor, { lang: LABEL_LANG }) as Layer[]).map(quietPois);
+  const baseLayers = layers(SOURCE_ID, flavor, { lang: LABEL_LANG }) as Layer[];
+  const basePois = baseLayers.find((layer) => layer.id === 'pois');
+  let styleLayers = baseLayers.map(quietPois);
+  if (basePois) styleLayers = withLayerAfter(styleLayers, 'pois', placesLayer(basePois, poiColors));
   if (solid) styleLayers = styleLayers.map(solidBuildings);
   styleLayers = withLayerAfter(styleLayers, 'buildings', buildings3d(extrusionColor, threeD));
 

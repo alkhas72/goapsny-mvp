@@ -330,8 +330,9 @@ export function ModerationQueue({
               )}
               {card.facts.insideDoorsWide !== 'unknown' && (
                 <div>
-                  <dt>Двери внутри от 80 см</dt>
-                  <dd>{ANSWER[card.facts.insideDoorsWide]}</dd>
+                  {/* В форме отмечают барьер «Двери уже 75 см»: в базе это inside_doors_wide = no. */}
+                  <dt>Двери уже 75 см</dt>
+                  <dd>{card.facts.insideDoorsWide === 'no' ? 'Да' : 'Нет'}</dd>
                 </div>
               )}
               {card.facts.elevator !== 'unknown' && (

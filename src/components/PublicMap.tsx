@@ -3,7 +3,7 @@ import { MapLegend } from './map/MapLegend';
 import { MapLibreMap } from './map/MapLibreMap';
 import { MapHeader } from './MapHeader';
 import { MapFooter } from './MapFooter';
-import { ControlNameTips, MapTour, hasSeenTour, type TourShow } from './MapTour';
+import { ControlNameTips, MapTour, hasSeenTour } from './MapTour';
 import { MapFilters } from './MapFilters';
 import { MenuOverlay } from './MenuOverlay';
 import { PlaceSheet, type PlaceSheetState } from './PlaceSheet';
@@ -444,41 +444,12 @@ export function PublicMap() {
     setAuthOpen(true);
   }, [accountFailed, authEmail, mapperEnabled, requestMapperSignIn]);
 
-  // Знакомство: кружок на шаге открывается по-настоящему и показывает своё.
   // Знакомство начинается, когда карта и места уже на экране.
   useEffect(() => {
     if (loadState !== 'ready' || hasSeenTour()) return;
     const id = window.setTimeout(() => setTourOpen(true), 1500);
     return () => window.clearTimeout(id);
   }, [loadState]);
-
-  const tourShow = useCallback(
-    (show: TourShow) => {
-      if (show === 'place') {
-        const first = visiblePlaces[0];
-        if (first) void openPlaceSheet(first.id);
-      } else if (show === 'search') setFiltersOpen(true);
-      else if (show === 'menu') setMenuOpen(true);
-      else if (show === 'view') {
-        const toggle = document.querySelector<HTMLButtonElement>('.map-view-controls:not(.is-open) .map-view-toggle');
-        toggle?.click();
-      } else if (show === 'add') handleMenuAddLocation();
-      else if (show === 'cabinet') handleCabinet();
-    },
-    [handleCabinet, handleMenuAddLocation, openPlaceSheet, visiblePlaces],
-  );
-
-  const tourHide = useCallback(() => {
-    setMenuOpen(false);
-    setFiltersOpen(false);
-    closeSheet();
-    setAuthOpen(false);
-    setAddOpen(false);
-    setPendingAddAfterAuth(false);
-    setPendingMapperAfterAuth(null);
-    setMapperScreen(null);
-    document.querySelector<HTMLButtonElement>('.map-view-controls.is-open .map-view-toggle')?.click();
-  }, [closeSheet]);
 
   const handleAuthVerified = useCallback(() => {
     setAuthOpen(false);
@@ -714,7 +685,7 @@ export function PublicMap() {
         </div>
       )}
       <ControlNameTips />
-      {tourOpen && <MapTour onShow={tourShow} onHide={tourHide} onDone={() => setTourOpen(false)} />}
+      {tourOpen && <MapTour onDone={() => setTourOpen(false)} />}
     </div>
   );
 }

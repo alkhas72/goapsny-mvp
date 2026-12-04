@@ -1,64 +1,68 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { calloutPlace, fitsFrame, sameRect, toFrame, type CalloutPlace } from '../utils/calloutPlace';
 
 /**
- * Названия кружков карты (слово Алхаса 30.11).
+ * Знакомство с картой и названия кружков.
  *
- * При первом входе путеводитель по очереди подсвечивает каждый кружок и
- * выдвигает рядом его название; касание в любом месте ведёт к следующему,
- * кнопок нет. И потом при каждом нажатии на кружок название снова коротко
- * выезжает рядом, как «GoApsny» у логотипа.
+ * При первом входе знакомство показывает три зоны экрана, по одной выноске
+ * с хвостиком на зону; касание в любом месте ведёт дальше, кнопок нет
+ * (слова Алхаса 30.11 и 3.12). И потом при каждом нажатии на кружок его
+ * название коротко выезжает рядом, как «GoApsny» у логотипа.
  */
-/** Что показать на шаге знакомства: кружок открывается и показывает своё. */
-export type TourShow = 'add' | 'place' | 'search' | 'menu' | 'view' | 'cabinet';
-
 export interface ControlName {
   selector: string;
   name: string;
-  /** Одна строка в знакомстве: что человек найдёт за кружком. */
-  hint: string;
-  show?: TourShow;
 }
 
-// Название и строка под ним — по образцу подсказок Garmin Connect и Binance
-// в Mobbin (заголовок, одна строка о том, что внутри, номер шага).
+// Название кружка коротко выезжает при нажатии на него.
 export const CONTROL_NAMES: ControlName[] = [
+  { selector: '.map-pin-button', name: 'Место' },
+  { selector: '.public-search-btn', name: 'Поиск' },
+  { selector: '.public-top-rail [aria-label="Меню"]', name: 'Меню' },
+  { selector: '.map-view-toggle', name: 'Вид карты' },
+  { selector: '.maplibregl-ctrl-group', name: 'Масштаб' },
+  { selector: '.gps-locate-btn', name: 'Найти себя' },
+  { selector: '.lv-dome, .public-add-btn', name: 'Добавить место' },
+  { selector: '.footer-cabinet-btn', name: 'Кабинет' },
+];
+
+/** Один вывод знакомства: зона экрана целиком, а не отдельный кружок. */
+export interface TourStep {
+  /** Кружки зоны: подсветка обнимает все, что видны. */
+  selectors: string[];
+  name: string;
+  hint: string;
+}
+
+// Алхас, 3.12: не больше трёх-четырёх выводов, родственное вместе. Три зоны
+// экрана: слева цвета, внизу действия, вверху поиск и настройки. Образцы в
+// Mobbin: MD Vinyl и monday.com (три шага со счётчиком), Grab (одна выноска
+// на группу кнопок).
+export const TOUR_STEPS: TourStep[] = [
   {
-    selector: '.map-pin-button',
-    name: 'Место',
-    hint: 'Цвет кружка — доступность: зелёный — можно заехать, жёлтый — частично, красный — нет.',
-    show: 'place',
+    // Алхас, 3.12: «найти себя» вместе с плюсом и минусом, отдельным выводом
+    // и первым: без геолокации человек себя на карте не увидит.
+    selectors: ['.gps-locate-btn', '.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group'],
+    name: 'Найти себя',
+    hint: 'Разрешите геолокацию, и карта покажет, где вы. Плюс и минус меняют масштаб.',
   },
   {
-    selector: '.public-search-btn',
-    name: 'Поиск',
-    hint: 'Найдите место по названию или улице и отберите только доступные.',
-    show: 'search',
+    selectors: ['.map-legend-light', '.map-legend-ramp'],
+    // Алхас, 3.12: «просто светофор», слова те же, что у меток; коротко.
+    name: 'Светофор',
+    hint: 'Зелёный — доступно\nЖёлтый — частично доступно\nКрасный — недоступно\nПурпурный — приставной пандус',
   },
   {
-    selector: '.public-top-rail [aria-label="Меню"]',
-    name: 'Меню',
-    hint: 'Добавить локацию, заказать мобильный пандус, сменить фон.',
-    show: 'menu',
-  },
-  {
-    selector: '.map-view-toggle',
-    name: 'Вид карты',
-    hint: 'Светлая или тёмная карта, объёмные дома и время суток.',
-    show: 'view',
-  },
-  { selector: '.maplibregl-ctrl-group', name: 'Масштаб', hint: 'Приблизить или отдалить карту.' },
-  { selector: '.gps-locate-btn', name: 'Где я', hint: 'Покажет на карте, где вы сейчас.' },
-  {
-    selector: '.lv-dome, .public-add-btn',
+    // Алхас, 3.12: добавление связано с кабинетом, «где я» сюда не входит.
+    selectors: ['.lv-dome, .public-add-btn', '.footer-cabinet-btn'],
     name: 'Добавить место',
-    hint: 'Сфотографируйте вход, и место появится на карте после проверки.',
-    show: 'add',
+    hint: 'Сфотографируйте вход, и место появится на карте. Слева кабинет: там остаются все места, которые вы добавили.',
   },
   {
-    selector: '.footer-cabinet-btn',
-    name: 'Кабинет',
-    hint: 'Ваши добавленные места и то, что ещё на проверке.',
-    show: 'cabinet',
+    selectors: ['.public-search-btn', '.public-top-rail [aria-label="Меню"]', '.map-view-toggle'],
+    name: 'Поиск, меню, вид карты',
+    hint: 'Найдите место по названию или улице, закажите пандус, смените вид карты.',
   },
 ];
 
@@ -80,9 +84,69 @@ function markTourSeen(): void {
   }
 }
 
-function visible(selector: string): HTMLElement | null {
-  const nodes = Array.from(document.querySelectorAll<HTMLElement>(selector));
-  return nodes.find((node) => node.getBoundingClientRect().width > 0) ?? null;
+/** Сколько кадров подряд кружок должен простоять на месте, прежде чем на него показать. */
+const STEADY_FRAMES = 6;
+/** Сколько ждать кружок, которого нет на экране, и кружок, который не останавливается. */
+const WAIT_MISSING_MS = 2500;
+const WAIT_MOVING_MS = 6000;
+
+/** Кружок не закрыт другим окном: в его центре лежит он сам (рамка знакомства не в счёт). */
+function uncovered(node: HTMLElement, rect: DOMRect): boolean {
+  if (typeof document.elementsFromPoint !== 'function') return true;
+  const stack = document.elementsFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+  const top = stack.find((el) => !el.closest('.map-tour, .map-name-tips'));
+  return !top || node.contains(top) || top.contains(node);
+}
+
+/**
+ * Кружок шага: виден целиком, ничем не закрыт; из нескольких (метки мест)
+ * берётся ближний к середине экрана. Уже выбранный держится, пока годится.
+ */
+function pickTarget(selector: string, frame: DOMRect, keep: HTMLElement | null): HTMLElement | null {
+  const fits = (node: HTMLElement) => {
+    if (!node.isConnected) return false;
+    const r = node.getBoundingClientRect();
+    return fitsFrame(toFrame(r, frame), frame) && uncovered(node, r);
+  };
+  if (keep && keep.matches(selector) && fits(keep)) return keep;
+  let best: HTMLElement | null = null;
+  let bestGap = Infinity;
+  for (const node of Array.from(document.querySelectorAll<HTMLElement>(selector))) {
+    if (!fits(node)) continue;
+    const r = node.getBoundingClientRect();
+    const gap = Math.hypot(
+      r.left + r.width / 2 - (frame.left + frame.width / 2),
+      r.top + r.height / 2 - (frame.top + frame.height / 2),
+    );
+    if (gap < bestGap) {
+      best = node;
+      bestGap = gap;
+    }
+  }
+  return best;
+}
+
+/** Зона шага: прямоугольник, который обнимает все её кружки на экране. */
+function zoneRect(selectors: string[], frame: DOMRect): Box | null {
+  let box: Box | null = null;
+  for (const selector of selectors) {
+    const node = pickTarget(selector, frame, null);
+    if (!node) continue;
+    const r = toFrame(node.getBoundingClientRect(), frame);
+    if (!box) {
+      box = r;
+      continue;
+    }
+    const left = Math.min(box.left, r.left);
+    const top = Math.min(box.top, r.top);
+    box = {
+      left,
+      top,
+      width: Math.max(box.left + box.width, r.left + r.width) - left,
+      height: Math.max(box.top + box.height, r.top + r.height) - top,
+    };
+  }
+  return box;
 }
 
 /** Куда выдвинуть название: от правого столбика влево, от левого вправо, над серединой. */
@@ -101,8 +165,8 @@ interface Box {
   height: number;
 }
 
-function NameTag({ rect, name }: { rect: Box; name: string }) {
-  const place = labelPlace(rect, window.innerWidth);
+function NameTag({ rect, name, viewport }: { rect: Box; name: string; viewport: number }) {
+  const place = labelPlace(rect, viewport);
   return (
     <span className={`map-name-tag is-${place.side}`} style={place.style}>
       {name}
@@ -110,14 +174,43 @@ function NameTag({ rect, name }: { rect: Box; name: string }) {
   );
 }
 
-/** Карточка шага: название, строка о том, что внутри, номер шага. */
-function TourCard({ item, step, total, rect }: { item: ControlName; step: number; total: number; rect: Box | null }) {
-  const place = rect ? labelPlace(rect, window.innerWidth) : null;
+/** Выноска шага: название, строка о том, что внутри, номер шага и хвостик к кружку. */
+function TourCard({
+  item,
+  step,
+  total,
+  rect,
+  frame,
+}: {
+  item: { name: string; hint: string };
+  step: number;
+  total: number;
+  rect: Box;
+  frame: { width: number; height: number };
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [place, setPlace] = useState<CalloutPlace | null>(null);
+
+  // Высота выноски зависит от текста: место считается по уже отрисованной.
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    setPlace(calloutPlace(rect, frame, { width: node.offsetWidth, height: node.offsetHeight }));
+  }, [rect, frame, item]);
+
+  const tailStyle = !place
+    ? undefined
+    : place.side === 'below' || place.side === 'above'
+      ? { left: place.tail }
+      : { top: place.tail };
+
   return (
     <span
-      className={`map-tour-card ${place ? `is-${place.side}` : 'is-banner'}`}
-      style={place?.style}
+      ref={ref}
+      className={`map-tour-card${place ? ` is-${place.side}` : ' is-measuring'}`}
+      style={place ? { left: place.left, top: place.top } : undefined}
     >
+      <i className="map-tour-tail" style={tailStyle} aria-hidden="true" />
       <b>{item.name}</b>
       <span>{item.hint}</span>
       <small>
@@ -127,88 +220,112 @@ function TourCard({ item, step, total, rect }: { item: ControlName; step: number
   );
 }
 
-export function MapTour({
-  items = CONTROL_NAMES,
-  onShow,
-  onHide,
-  onDone,
-}: {
-  items?: ControlName[];
-  onShow?: (show: TourShow) => void;
-  onHide?: () => void;
-  onDone: () => void;
-}) {
+export function MapTour({ items = TOUR_STEPS, onDone }: { items?: TourStep[]; onDone: () => void }) {
   const [index, setIndex] = useState(0);
-  const [rect, setRect] = useState<Box | null>(null);
-  // Обработчики в ссылках: шаг срабатывает один раз на смену номера,
-  // а не на каждую перерисовку карты.
-  const handlers = useRef({ onShow, onHide, onDone });
+  // Зона шага и рамка знакомства; пока зона не встала на место, показывать не на что.
+  const [spot, setSpot] = useState<{ rect: Box; frame: { width: number; height: number } } | null>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const onDoneRef = useRef(onDone);
   useLayoutEffect(() => {
-    handlers.current = { onShow, onHide, onDone };
+    onDoneRef.current = onDone;
   });
 
-  const finish = useCallback(() => {
-    handlers.current.onHide?.();
+  const done = index >= items.length;
+  useEffect(() => {
+    if (!done) return;
     markTourSeen();
-    handlers.current.onDone();
-  }, []);
+    onDoneRef.current();
+  }, [done]);
 
-  useLayoutEffect(() => {
-    if (index >= items.length) {
-      finish();
-      return;
-    }
-    const target = visible(items[index].selector);
-    if (!target) {
-      // Кружка нет на экране: шаг пропускается.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setIndex((i) => i + 1);
-      return;
-    }
-    // Рамка подсветки меряется по самому кружку на экране.
-    const r = target.getBoundingClientRect();
-    setRect({ top: r.top, left: r.left, width: r.width, height: r.height });
-    const show = items[index].show;
-    if (show) handlers.current.onShow?.(show);
-  }, [index, items, finish]);
+  // Зона меряется каждый кадр: карта долетает, панель браузера прячется,
+  // а выноска и подсветка всё это время держатся за свои кружки.
+  useEffect(() => {
+    if (done) return;
+    const selectors = items[index].selectors;
+    const started = performance.now();
+    let frameId = 0;
+    let last: Box | null = null;
+    let steady = 0;
+    let shown: Box | null = null;
+    let shownFrame = { width: 0, height: 0 };
 
-  if (!rect || index >= items.length) return null;
+    const tick = () => {
+      frameId = requestAnimationFrame(tick);
+      const frameNode = frameRef.current;
+      if (!frameNode) return;
+      const frameRect = frameNode.getBoundingClientRect();
+      const rect = zoneRect(selectors, frameRect);
+      if (!rect) {
+        last = null;
+        steady = 0;
+        if (shown) {
+          shown = null;
+          setSpot(null);
+        }
+        // Зоны так и нет на экране: шаг пропускается.
+        if (performance.now() - started > WAIT_MISSING_MS) setIndex((i) => i + 1);
+        return;
+      }
+      steady = sameRect(rect, last) ? steady + 1 : 0;
+      last = rect;
+      if (!shown) {
+        if (steady < STEADY_FRAMES) {
+          if (performance.now() - started > WAIT_MOVING_MS) setIndex((i) => i + 1);
+          return;
+        }
+      } else if (sameRect(rect, shown) && frameRect.width === shownFrame.width && frameRect.height === shownFrame.height) {
+        return;
+      }
+      shown = rect;
+      shownFrame = { width: frameRect.width, height: frameRect.height };
+      setSpot({ rect, frame: shownFrame });
+    };
+    frameId = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(frameId);
+      setSpot(null);
+    };
+  }, [index, items, done]);
+
+  if (done) return null;
   const item = items[index];
   const pad = 6;
-  const next = () => {
-    if (item.show) handlers.current.onHide?.();
-    // Окно закрывается, следующий кружок подсвечивается после его ухода.
-    window.setTimeout(() => setIndex((i) => i + 1), item.show ? 260 : 0);
-  };
 
-  return (
+  return createPortal(
     <div
-      className={`map-tour${item.show ? ' is-showing' : ''}`}
+      ref={frameRef}
+      className="map-tour"
       role="dialog"
       aria-modal="true"
       aria-label={`Знакомство с картой: ${item.name}`}
       data-step={index}
-      onClick={next}
+      // Пока зона не найдена, касание ничего не делает; дальше одно касание — один шаг.
+      onClick={() => spot && setIndex((i) => i + 1)}
     >
-      {item.show ? (
-        <TourCard key={index} item={item} step={index + 1} total={items.length} rect={null} />
-      ) : (
+      {spot && (
         <>
           <div
             className="map-tour-ring"
-            style={{ top: rect.top - pad, left: rect.left - pad, width: rect.width + pad * 2, height: rect.height + pad * 2 }}
+            style={{
+              top: spot.rect.top - pad,
+              left: spot.rect.left - pad,
+              width: spot.rect.width + pad * 2,
+              height: spot.rect.height + pad * 2,
+            }}
             aria-hidden="true"
           />
-          <TourCard key={index} item={item} step={index + 1} total={items.length} rect={rect} />
+          <TourCard key={index} item={item} step={index + 1} total={items.length} rect={spot.rect} frame={spot.frame} />
         </>
       )}
-    </div>
+    </div>,
+    document.body,
   );
 }
 
 /** Название кружка коротко выезжает при каждом нажатии на него. */
 export function ControlNameTips({ items = CONTROL_NAMES }: { items?: ControlName[] }) {
-  const [tip, setTip] = useState<{ rect: Box; name: string; at: number } | null>(null);
+  const [tip, setTip] = useState<{ rect: Box; name: string; at: number; viewport: number } | null>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onDown = (event: PointerEvent) => {
@@ -217,8 +334,9 @@ export function ControlNameTips({ items = CONTROL_NAMES }: { items?: ControlName
       for (const item of items) {
         const hit = target.closest<HTMLElement>(item.selector);
         if (hit) {
-          const r = hit.getBoundingClientRect();
-          setTip({ rect: { top: r.top, left: r.left, width: r.width, height: r.height }, name: item.name, at: Date.now() });
+          const frame = frameRef.current?.getBoundingClientRect();
+          if (!frame) return;
+          setTip({ rect: toFrame(hit.getBoundingClientRect(), frame), name: item.name, at: Date.now(), viewport: frame.width });
           return;
         }
       }
@@ -233,10 +351,11 @@ export function ControlNameTips({ items = CONTROL_NAMES }: { items?: ControlName
     return () => window.clearTimeout(id);
   }, [tip]);
 
-  if (!tip) return null;
-  return (
-    <div className="map-name-tips" aria-hidden="true">
-      <NameTag key={tip.at} rect={tip.rect} name={tip.name} />
-    </div>
+  // Рамка стоит всегда: название ставится внутри неё, в её же координатах.
+  return createPortal(
+    <div ref={frameRef} className="map-name-tips" aria-hidden="true">
+      {tip && <NameTag key={tip.at} rect={tip.rect} name={tip.name} viewport={tip.viewport} />}
+    </div>,
+    document.body,
   );
 }

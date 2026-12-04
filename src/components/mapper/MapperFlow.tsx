@@ -1038,62 +1038,33 @@ export function MapperFlow({
             />
           </section>
 
-          <Section n={4} title="Приставной пандус" />
-          <section className="nf-card" aria-label="Приставной пандус">
-            <div className="nf-chips" role="group" aria-label="Приставной пандус">
-              {(
-                [
-                  ['portable_available', 'На месте'],
-                  ['portable_on_request', 'По просьбе'],
-                  ['none', 'Нет'],
-                ] as [RampType, string][]
-              ).map(([value, label]) => {
-                const portable = facts.ramp === 'portable_available' || facts.ramp === 'portable_on_request';
-                const pressed = value === 'none' ? facts.ramp != null && !portable : facts.ramp === value;
-                return (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={pressed}
-                    onClick={() => {
-                      // «Нет» снимает только приставной: постоянный пандус и подъёмник остаются.
-                      if (value === 'none') set({ ramp: portable || facts.ramp == null ? 'none' : facts.ramp });
-                      else set({ ramp: value });
-                    }}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-
-          <Section n={5} title="В здании" />
+          <Section n={4} title="В здании" />
           <section className="nf-card" aria-label="В здании">
-            <span className="nf-label">Ступени внутри</span>
-            <Pick
-              label="Ступени внутри"
-              value={amenities.insideSteps}
-              none="unknown"
-              options={YES_NO}
-              onChange={(v) => setAmenity({ insideSteps: v })}
-            />
-            <span className="nf-label">Двери внутри от 80 см</span>
-            <Pick
-              label="Двери внутри от 80 см"
-              value={amenities.insideDoorsWide}
-              none="unknown"
-              options={YES_NO}
-              onChange={(v) => setAmenity({ insideDoorsWide: v })}
-            />
-            <span className="nf-label">Лифт между этажами</span>
-            <Pick
-              label="Лифт между этажами"
-              value={amenities.elevator}
-              none="unknown"
-              options={YES_NO}
-              onChange={(v) => setAmenity({ elevator: v })}
-            />
+            {/* Алхас 2.12 и 4.12: в здании отмечаем только то, что мешает.
+                Двери от 80 см, ровный пол и прочее без проблем не указываем. */}
+            <div className="nf-chips nf-barriers" role="group" aria-label="Что мешает в здании">
+              <button
+                type="button"
+                aria-pressed={amenities.insideSteps === 'yes'}
+                onClick={() => setAmenity({ insideSteps: amenities.insideSteps === 'yes' ? 'unknown' : 'yes' })}
+              >
+                Ступени внутри
+              </button>
+              <button
+                type="button"
+                aria-pressed={amenities.insideDoorsWide === 'no'}
+                onClick={() => setAmenity({ insideDoorsWide: amenities.insideDoorsWide === 'no' ? 'unknown' : 'no' })}
+              >
+                Двери уже 75 см
+              </button>
+              <button
+                type="button"
+                aria-pressed={amenities.elevator === 'no'}
+                onClick={() => setAmenity({ elevator: amenities.elevator === 'no' ? 'unknown' : 'no' })}
+              >
+                Нет лифта на этажи
+              </button>
+            </div>
           </section>
           <section className={`nf-card nf-fold${comfortOpen ? ' is-open' : ''}`}>
             <button
@@ -1204,6 +1175,37 @@ export function MapperFlow({
                 />
               </div>
             )}
+          </section>
+
+          {/* Алхас 2.12: приставной пандус пятым, после здания и удобств. */}
+          <Section n={5} title="Приставной пандус" />
+          <section className="nf-card" aria-label="Приставной пандус">
+            <div className="nf-chips" role="group" aria-label="Приставной пандус">
+              {(
+                [
+                  ['portable_available', 'На месте'],
+                  ['portable_on_request', 'По просьбе'],
+                  ['none', 'Нет'],
+                ] as [RampType, string][]
+              ).map(([value, label]) => {
+                const portable = facts.ramp === 'portable_available' || facts.ramp === 'portable_on_request';
+                const pressed = value === 'none' ? facts.ramp != null && !portable : facts.ramp === value;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={pressed}
+                    onClick={() => {
+                      // «Нет» снимает только приставной: постоянный пандус и подъёмник остаются.
+                      if (value === 'none') set({ ramp: portable || facts.ramp == null ? 'none' : facts.ramp });
+                      else set({ ramp: value });
+                    }}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
           </section>
         </div>
       )}

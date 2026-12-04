@@ -368,13 +368,14 @@ describe('MapperFlow: отправка на проверку', () => {
       user.click(within(screen.getByRole('group', { name })).getByRole('button', { name: answer }));
     await yes('Парковка для людей с инвалидностью', 'Нет');
     await yes('Навигация');
-    await yes('Ступени внутри', 'Нет');
-    await yes('Двери внутри от 80 см');
     await yes('Поручни', 'Нет');
-    // Лифт отметили и сняли отметку: ответа нет.
-    const elevator = within(screen.getByRole('group', { name: 'Лифт между этажами' }));
-    await user.click(elevator.getByRole('button', { name: 'Да' }));
-    await user.click(elevator.getByRole('button', { name: 'Да' }));
+    // В здании отмечаем только то, что мешает (Алхас, 4.12): пар «Да / Нет» нет.
+    expect(screen.queryByRole('group', { name: 'Двери внутри от 80 см' })).toBeNull();
+    const barriers = within(screen.getByRole('group', { name: 'Что мешает в здании' }));
+    await user.click(barriers.getByRole('button', { name: 'Двери уже 75 см' }));
+    // Ступени отметили и сняли отметку, лифт не трогали: ответа нет.
+    await user.click(barriers.getByRole('button', { name: 'Ступени внутри' }));
+    await user.click(barriers.getByRole('button', { name: 'Ступени внутри' }));
     await user.click(await screen.findByRole('button', { name: /Всё верно, отправить/ }));
     await screen.findByText(/на проверке/);
 
@@ -387,8 +388,8 @@ describe('MapperFlow: отправка на проверку', () => {
       accessibleParking: 'no',
       elevator: 'unknown',
       navigation: 'yes',
-      insideSteps: 'no',
-      insideDoorsWide: 'yes',
+      insideSteps: 'unknown',
+      insideDoorsWide: 'no',
       toiletGrabBars: 'no',
     });
     expect(sent.toiletPhotos).toHaveLength(1);
