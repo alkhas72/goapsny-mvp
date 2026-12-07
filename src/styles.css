@@ -3740,3 +3740,355 @@ body > .nf-viewer {
 .map-legend.is-open .map-legend-row {
   padding-right: 16px;
 }
+
+/* ===== ПРОБА 7.12: помощник ведёт голосом по шагам «Нового объекта» =====
+   Лист стоит внизу того же экрана: анкета над ним видна и заполняется. */
+.nf-guide-start {
+  width: 100%;
+  min-height: 44px;
+  margin: 0 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid color-mix(in srgb, var(--go-work) 45%, var(--border-color));
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--go-work) 10%, var(--bg-color));
+  color: var(--text-color);
+  font: 700 15px/1.2 var(--font-family);
+  cursor: pointer;
+}
+
+.vg {
+  flex: 0 0 auto;
+  max-height: 68%;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-color);
+  border-top: 1px solid var(--border-color);
+  border-radius: 22px 22px 0 0;
+  box-shadow: 0 -12px 28px rgba(22, 24, 23, 0.12);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  position: relative;
+  z-index: 5;
+}
+
+.vg-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 10px 6px 16px;
+}
+
+.vg-state {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 700 14px/1.2 var(--font-family);
+  color: var(--text-color);
+}
+
+.vg.is-speaking .vg-state svg,
+.vg.is-listening .vg-state svg {
+  animation: nf-breathe 1.2s ease-in-out infinite;
+}
+
+.vg-count {
+  font: 13px/1 var(--font-family);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.vg-head button {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-color);
+  cursor: pointer;
+}
+
+.vg-head button[aria-pressed='true'] {
+  background: var(--surface-color);
+  color: var(--text-secondary);
+}
+
+.vg-progress {
+  flex: 0 0 auto;
+  height: 4px;
+  margin: 0 16px;
+  border-radius: 2px;
+  background: var(--surface-color);
+  overflow: hidden;
+}
+
+.vg-progress i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--go-work);
+  transition: width 0.3s ease;
+}
+
+.vg-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 16px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vg-body > * {
+  flex-shrink: 0;
+}
+
+.vg-echo {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 14px/1.3 var(--font-family);
+  color: var(--text-secondary);
+}
+
+.vg-echo svg {
+  flex: 0 0 auto;
+  color: var(--status-green);
+}
+
+.vg-ask {
+  margin: 0;
+  font: 700 22px/1.2 var(--font-family);
+  color: var(--text-color);
+  text-wrap: balance;
+}
+
+.vg-chips {
+  max-height: 136px;
+  overflow-y: auto;
+}
+
+.vg-chips button {
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 15px;
+}
+
+.vg-chips button.is-yes {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-color: var(--go-final);
+  background: color-mix(in srgb, var(--go-final) 14%, transparent);
+  font-weight: 700;
+}
+
+.vg-type {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vg-type .vg-chips {
+  flex: 1 0 100%;
+}
+
+.vg-type .nf-input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.vg-type .nf-btn {
+  flex: 0 0 auto;
+  width: auto;
+  min-height: 46px;
+  padding: 0 18px;
+}
+
+.vg-done {
+  min-height: 46px;
+}
+
+.vg-heard {
+  margin: 0;
+  font: italic 15px/1.3 var(--font-family);
+  color: var(--text-color);
+}
+
+.vg-hint {
+  margin: 0;
+  font: 13px/1.35 var(--font-family);
+  color: var(--text-secondary);
+}
+
+.vg-hint.is-error {
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--status-red) 12%, transparent);
+  color: var(--text-color);
+}
+
+/* Карточка контрольной точки: каждая строка — кнопка правки. */
+.vg-card {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--surface-color);
+}
+
+.vg-card li + li {
+  border-top: 1px solid var(--border-color);
+}
+
+.vg-card li > button,
+.vg-card li > div {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text-color);
+  font: 14px/1.25 var(--font-family);
+  text-align: left;
+}
+
+.vg-card li > button {
+  cursor: pointer;
+}
+
+.vg-card span {
+  flex: 0 0 36%;
+  color: var(--text-secondary);
+}
+
+.vg-card b {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  font-weight: 700;
+}
+
+.vg-card b small {
+  flex: 1 0 100%;
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.vg-card svg {
+  flex: 0 0 auto;
+  color: var(--text-secondary);
+}
+
+.vg-dot {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+
+.vg-dot.is-green { background: var(--status-green); }
+.vg-dot.is-yellow { background: var(--status-yellow); }
+.vg-dot.is-red { background: var(--status-red); }
+
+.vg-foot {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px 12px;
+}
+
+.vg-foot .nf-btn {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+}
+
+.vg-side {
+  flex: 1 1 0;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text-color);
+  font: 600 15px/1.2 var(--font-family);
+  cursor: pointer;
+}
+
+.vg-side.is-skip {
+  justify-content: flex-end;
+}
+
+.vg-side:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.vg-mic {
+  flex: 0 0 64px;
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--go-work);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.vg-mic.is-none {
+  background: transparent;
+}
+
+.vg-mic:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.vg-mic.is-on {
+  background: var(--status-red);
+  animation: vg-pulse 1.4s ease-out infinite;
+}
+
+@keyframes vg-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--status-red) 45%, transparent); }
+  100% { box-shadow: 0 0 0 16px transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vg-mic.is-on,
+  .vg.is-speaking .vg-state svg,
+  .vg.is-listening .vg-state svg { animation: none; }
+  .vg-progress i { transition: none; }
+}
+
+/* На невысоком экране (iPhone с адресной строкой) лист держит вопрос и ответы без прокрутки. */
+@media (max-height: 700px) {
+  .vg-ask { font-size: 20px; }
+  .vg-mic { flex-basis: 56px; width: 56px; height: 56px; }
+  .vg-chips { max-height: 96px; }
+}

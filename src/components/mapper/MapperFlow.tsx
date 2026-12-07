@@ -53,6 +53,8 @@ import { cloudEyes, type AssistantEyes } from './eyes';
 import { LivePanel, type LivePanelHandle } from './LivePanel';
 import { PhotoCells, PhotoViewer, type ShotPhoto } from './PhotoGallery';
 import { keptText, sendErrorText } from './sendError';
+import { VoiceGuide, type GuideSection } from './VoiceGuide';
+import { browserVoice, type VoiceIO } from './voiceSpeech';
 
 interface MapperFlowProps {
   theme: 'light' | 'dark';
@@ -75,6 +77,8 @@ interface MapperFlowProps {
   ask?: typeof askAssistantV1;
   liveToken?: typeof fetchLiveToken;
   liveStart?: typeof startLive;
+  /** ПРОБА 7.12: голос пошагового режима; подменяется в тестах. */
+  voice?: VoiceIO;
   /** Отложенная отправка; подменяется в тестах. */
   outbox?: Pick<MapperOutbox, 'add'>;
   /** Предполагаемый адрес по точке; подменяется в тестах. */
@@ -221,6 +225,7 @@ export function MapperFlow({
   ask,
   liveToken,
   liveStart,
+  voice: voiceSeam,
   outbox,
   guessAddress = guessOwnAddress,
   onClose,
@@ -229,6 +234,9 @@ export function MapperFlow({
   onAnother,
 }: MapperFlowProps) {
   const [comfortOpen, setComfortOpen] = useState(false);
+  // ПРОБА 7.12: помощник ведёт по вопросам голосом, лист стоит внизу экрана.
+  const [guided, setGuided] = useState(false);
+  const voice = useMemo(() => voiceSeam ?? browserVoice(), [voiceSeam]);
   // Отправку остановило только отсутствие категории: подсказка у поля.
   const [needCategory, setNeedCategory] = useState(false);
   // Категория выбрана, но человек открыл список, чтобы её сменить.
@@ -287,6 +295,10 @@ export function MapperFlow({
   const whatRef = useRef<HTMLElement | null>(null);
   // Заголовок раздела 2: после первого фото экран сам едет к нему.
   const placeHeadRef = useRef<HTMLHeadingElement | null>(null);
+  // Разделы, к которым экран едет вслед за вопросами голосового режима.
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const entranceHeadRef = useRef<HTMLHeadingElement | null>(null);
+  const insideHeadRef = useRef<HTMLHeadingElement | null>(null);
   // Анкета на сейчас: ответ помощника на снимок не затирает уже заполненное.
   const factsRef = useRef<EntranceFacts>(EMPTY_FACTS);
   const amenitiesRef = useRef<Amenities>(EMPTY_AMENITIES);
@@ -321,6 +333,11 @@ export function MapperFlow({
       clearTimeout(timer);
     };
   }, [point, guessAddress]);
+
+  // Голосовой режим: об отправке помощник говорит вслух.
+  useEffect(() => {
+    if (guided && saved) void voice.speak('Отправлено на проверку.');
+  }, [guided, saved, voice]);
 
   const suggestion = useMemo(() => suggestStatus(facts), [facts]);
   // Цвет метки идёт за данными входа, пока человек не выбрал сам.
@@ -434,6 +451,33 @@ export function MapperFlow({
     setAmenities((a) => ({ ...a, ...comfort }));
     // Записанное помощником должно быть видно: блок раскрывается.
     setComfortOpen(true);
+  };
+
+  /** Ответ в голосовом режиме: то же, что правка поля рукой. */
+  const guideFacts = (patch: Partial<EntranceFacts>) => {
+    set(patch);
+    if ('stepHeightCm' in patch) setStepText(patch.stepHeightCm == null ? '' : String(patch.stepHeightCm));
+    if ('doorWidthCm' in patch) setDoorText(patch.doorWidthCm == null ? '' : String(patch.doorWidthCm));
+    if (patch.category) {
+      setNeedCategory(false);
+      setCatOpen(false);
+    }
+  };
+
+  /** Экран едет к разделу, о котором сейчас спрашивает голос. */
+  const showSection = (section: GuideSection) => {
+    if (section === 'photo') {
+      bodyRef.current?.scrollTo?.({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    const head = section === 'place' ? placeHeadRef : section === 'entrance' ? entranceHeadRef : insideHeadRef;
+    head.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+  };
+
+  const startGuide = () => {
+    // Голос готовим прямо в нажатии: iPhone разрешает его только после жеста.
+    voice.prime();
+    setGuided(true);
   };
 
   /** Цифры, которые помощник записал в разговоре с камерой. */
@@ -779,7 +823,7 @@ export function MapperFlow({
 
       {/* Слово Алхаса 30.11: всё в одном окне с прокруткой, поля видны сразу, и до фото. */}
       {!done && (
-        <div className="nf-body nf-one">
+        <div ref={bodyRef} className={`nf-body nf-one${guided ? ' is-guided' : ''}`}>
           <div className={`nf-pin${hasPhoto ? '' : ' is-empty'}`}>
             {!hasPhoto && <Section n={1} title="Фото" />}
             {hasPhoto ? (
@@ -899,7 +943,7 @@ export function MapperFlow({
             </div>
             <p className="nf-hint">Поставлено по вашему местоположению. Если пин не у входа, перетащите его.</p>
           </section>
-          <Section n={3} title="Вход" />
+          <Section n={3} title="Вход" headRef={entranceHeadRef} />
           <section className="nf-card" aria-label="Доступность">
             <span className="nf-label">
               Доступность {light == null && <em className="nf-tag is-ai">предложено</em>}
@@ -1038,7 +1082,7 @@ export function MapperFlow({
             />
           </section>
 
-          <Section n={4} title="В здании" />
+          <Section n={4} title="В здании" headRef={insideHeadRef} />
           <section className="nf-card" aria-label="В здании">
             {/* Алхас 2.12 и 4.12: в здании отмечаем только то, что мешает.
                 Двери от 80 см, ровный пол и прочее без проблем не указываем. */}
@@ -1263,7 +1307,32 @@ export function MapperFlow({
           }
           canLive={canLive}
           onLive={() => liveRef.current?.begin()}
+          onGuide={startGuide}
+          hidden={guided}
           ask={ask}
+        />
+      )}
+      {!done && guided && (
+        <VoiceGuide
+          voice={voice}
+          form={{
+            hasPhoto,
+            looking,
+            facts,
+            aiFields,
+            amenities,
+            address,
+            status: chosen,
+            statusReason: suggestion.reason,
+          }}
+          sending={sending}
+          sendError={sendError}
+          onFacts={guideFacts}
+          onAmenity={setAmenity}
+          onTakePhoto={() => cameraRef.current?.click()}
+          onSection={showSection}
+          onSend={() => void save()}
+          onClose={() => setGuided(false)}
         />
       )}
       {canLive && <LivePanel ref={liveRef} onMeasure={applyLive} liveToken={liveToken} liveStart={liveStart} />}
@@ -1278,7 +1347,7 @@ export function MapperFlow({
         />
       )}
 
-      {!done && (
+      {!done && !guided && (
         <footer className="nf-foot">
           {sendError && (
             <p className="nf-send-error" role="alert">

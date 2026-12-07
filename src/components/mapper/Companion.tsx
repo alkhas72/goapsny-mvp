@@ -1,4 +1,4 @@
-import { Mic, Send, Square, Video } from 'lucide-react';
+import { AudioLines, Mic, Send, Square, Video } from 'lucide-react';
 import { useEffect, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react';
 import {
   askAssistantV1,
@@ -35,6 +35,10 @@ interface CompanionProps {
   /** Координатору, администратору и владельцу доступен разговор с камерой. */
   canLive?: boolean;
   onLive?: () => void;
+  /** ПРОБА 7.12: помощник ведёт по вопросам голосом; кнопка стоит над строкой. */
+  onGuide?: () => void;
+  /** Пока голос ведёт по шагам, строка скрыта, а разговор в ней сохраняется. */
+  hidden?: boolean;
   // Шов для тестов.
   ask?: typeof askAssistantV1;
 }
@@ -75,6 +79,8 @@ export function Companion({
   placeholder,
   canLive = false,
   onLive,
+  onGuide,
+  hidden = false,
   ask = askAssistantV1,
 }: CompanionProps) {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
@@ -166,7 +172,13 @@ export function Companion({
   const working = busy ? 'Думаю…' : looking ? 'Смотрю снимок…' : null;
 
   return (
-    <div className="nf-companion">
+    <div className="nf-companion" hidden={hidden}>
+      {onGuide && (
+        <button type="button" className="nf-guide-start" onClick={onGuide}>
+          <AudioLines size={18} aria-hidden="true" />
+          Заполнить голосом по шагам
+        </button>
+      )}
       {(working || reply) && !error && (
         <p className={`nf-companion-say${working ? ' is-busy' : ''}`} role="status">
           <BrandMark size={16} />
