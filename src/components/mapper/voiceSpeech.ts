@@ -11,6 +11,8 @@ export interface HeardAnswer {
   text: string | null;
   /** Микрофон запрещён или недоступен: дальше слушаем только по нажатию. */
   denied: boolean;
+  /** Распознавание реально запустилось. false: браузер принял вызов, но не слушает (встроенные браузеры). */
+  started?: boolean;
 }
 
 export interface VoiceIO {
@@ -40,6 +42,7 @@ interface RecognitionLike {
   onresult: ((event: { results: ArrayLike<RecognitionResult> }) => void) | null;
   onend: (() => void) | null;
   onerror: ((event: { error?: string }) => void) | null;
+  onstart: (() => void) | null;
   start(): void;
   stop(): void;
   abort?: () => void;
@@ -62,6 +65,10 @@ function synth(): SpeechSynthesis | null {
 
 /** Сколько ждать ответа, прежде чем перестать слушать. */
 const LISTEN_MS = 9000;
+/** Пауза между концом нашей фразы и открытием микрофона: иначе он слышит хвост голоса помощника. */
+const GAP_MS = 450;
+/** После отмены фразы iPhone теряет события следующей, если не подождать (WebKit 238189). */
+const CANCEL_GAP_MS = 120;
 
 export function browserVoice(): VoiceIO {
   let recognition: RecognitionLike | null = null;
@@ -69,10 +76,16 @@ export function browserVoice(): VoiceIO {
   let speakSeq = 0;
   let endSpeak: (() => void) | null = null;
   let endListen: ((answer: HeardAnswer) => void) | null = null;
+  let lastSpeechEnd = 0;
+  let lastCancel = 0;
 
   const stopSpeaking = () => {
     speakSeq += 1;
-    synth()?.cancel();
+    // Отменяем только свою фразу: пустую «затравку» из нажатия не трогаем.
+    if (endSpeak) {
+      synth()?.cancel();
+      lastCancel = Date.now();
+    }
     endSpeak?.();
     endSpeak = null;
   };
@@ -114,10 +127,15 @@ export function browserVoice(): VoiceIO {
       const seq = ++speakSeq;
       return new Promise<void>((resolve) => {
         let finished = false;
+        let poll: ReturnType<typeof setInterval> | undefined;
+        let begin: ReturnType<typeof setTimeout> | undefined;
         const finish = () => {
           if (finished) return;
           finished = true;
           clearTimeout(timer);
+          clearTimeout(begin);
+          clearInterval(poll);
+          lastSpeechEnd = Date.now();
           if (seq === speakSeq) endSpeak = null;
           resolve();
         };
@@ -129,13 +147,25 @@ export function browserVoice(): VoiceIO {
         if (russian) utterance.voice = russian;
         utterance.onend = finish;
         utterance.onerror = finish;
+        const wait = Math.max(0, CANCEL_GAP_MS - (Date.now() - lastCancel));
         // На iPhone конец фразы иногда не приходит: не ждём его вечно.
-        const timer = setTimeout(finish, 2500 + clean.length * 95);
-        try {
-          engine.speak(utterance);
-        } catch {
-          finish();
-        }
+        const timer = setTimeout(finish, 2500 + clean.length * 95 + wait);
+        const go = () => {
+          if (finished) return;
+          const startedAt = Date.now();
+          try {
+            engine.speak(utterance);
+          } catch {
+            finish();
+            return;
+          }
+          // Событие конца потеряно, а голос уже молчит: заканчиваем сами.
+          poll = setInterval(() => {
+            if (!engine.speaking && !engine.pending && Date.now() - startedAt > 800) finish();
+          }, 200);
+        };
+        if (wait > 0) begin = setTimeout(go, wait);
+        else go();
       });
     },
 
@@ -146,13 +176,18 @@ export function browserVoice(): VoiceIO {
       return new Promise<HeardAnswer>((resolve) => {
         let latest = '';
         let settled = false;
-        const settle = (answer: HeardAnswer) => {
+        let started = false;
+        let retried = false;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let begin: ReturnType<typeof setTimeout> | undefined;
+        const settle = (answer: Omit<HeardAnswer, 'started'>) => {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
+          clearTimeout(begin);
           if (endListen === settle) endListen = null;
           recognition = null;
-          resolve(answer);
+          resolve({ ...answer, started });
         };
         endListen = settle;
         const current = new Recognition();
@@ -160,6 +195,9 @@ export function browserVoice(): VoiceIO {
         current.lang = 'ru-RU';
         current.interimResults = true;
         current.continuous = false;
+        current.onstart = () => {
+          started = true;
+        };
         current.onresult = (event) => {
           const parts: string[] = [];
           let final = false;
@@ -186,19 +224,32 @@ export function browserVoice(): VoiceIO {
           const denied = event?.error === 'not-allowed' || event?.error === 'service-not-allowed';
           settle({ text: latest || null, denied });
         };
-        const timer = setTimeout(() => {
+        const open = () => {
+          if (settled) return;
+          timer = setTimeout(() => {
+            try {
+              current.stop();
+            } catch {
+              // Уже остановлено.
+            }
+            settle({ text: latest || null, denied: false });
+          }, LISTEN_MS);
           try {
-            current.stop();
+            current.start();
           } catch {
-            // Уже остановлено.
+            // Сбой запуска не значит «запрещено»: пробуем ещё раз, потом ждём нажатия.
+            clearTimeout(timer);
+            if (!retried) {
+              retried = true;
+              begin = setTimeout(open, 250);
+            } else {
+              settle({ text: null, denied: false });
+            }
           }
-          settle({ text: latest || null, denied: false });
-        }, LISTEN_MS);
-        try {
-          current.start();
-        } catch {
-          settle({ text: null, denied: true });
-        }
+        };
+        const wait = Math.max(0, GAP_MS - (Date.now() - lastSpeechEnd));
+        if (wait > 0) begin = setTimeout(open, wait);
+        else open();
       });
     },
 

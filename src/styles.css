@@ -3771,6 +3771,13 @@ body > .nf-viewer {
   padding-bottom: env(safe-area-inset-bottom, 0px);
   position: relative;
   z-index: 5;
+  /* Приглушённый текст листа плотнее общего: мелкие строки читаются на улице. */
+  --vg-muted: color-mix(in srgb, var(--text-color) 68%, transparent);
+}
+
+/* Карточке проверки нужно больше места: строки видны без прокрутки. */
+.vg.is-check {
+  max-height: 84%;
 }
 
 .vg-head {
@@ -3778,7 +3785,7 @@ body > .nf-viewer {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 10px 10px 6px 16px;
+  padding: 8px 8px 4px 16px;
 }
 
 .vg-state {
@@ -3798,14 +3805,14 @@ body > .nf-viewer {
 
 .vg-count {
   font: 13px/1 var(--font-family);
-  color: var(--text-secondary);
+  color: var(--vg-muted);
   white-space: nowrap;
 }
 
 .vg-head button {
-  flex: 0 0 40px;
-  width: 40px;
-  height: 40px;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
   display: grid;
   place-items: center;
   border: 0;
@@ -3841,6 +3848,7 @@ body > .nf-viewer {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 10px 16px 4px;
   display: flex;
   flex-direction: column;
@@ -3857,7 +3865,7 @@ body > .nf-viewer {
   align-items: center;
   gap: 6px;
   font: 14px/1.3 var(--font-family);
-  color: var(--text-secondary);
+  color: var(--vg-muted);
 }
 
 .vg-echo svg {
@@ -3872,15 +3880,43 @@ body > .nf-viewer {
   text-wrap: balance;
 }
 
+/* Пять рядов видны целиком; длинный список обрывается на половине ряда: видно, что он листается. */
 .vg-chips {
-  max-height: 136px;
+  max-height: 272px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .vg-chips button {
   min-height: 44px;
+  min-width: 44px;
   padding: 0 14px;
   font-size: 15px;
+}
+
+/* Длинные списки (категории, типы): нижний ряд тает, под последним остаётся место. */
+.vg-chips[aria-label='Категория'],
+.vg-chips[aria-label='Тип объекта'] {
+  padding-bottom: 18px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent 100%);
+}
+
+/* Числа ступеней стоят в один ровный ряд, «Верно» над ними. */
+.vg-chips[aria-label='Ступени'] {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(44px, 1fr));
+}
+
+.vg-chips[aria-label='Ступени'] button {
+  padding: 0;
+}
+
+.vg-chips[aria-label='Ступени'] button.is-yes {
+  grid-column: 1 / -1;
+  justify-self: start;
+  justify-content: center;
+  padding: 0 14px;
 }
 
 .vg-chips button.is-yes {
@@ -3908,6 +3944,11 @@ body > .nf-viewer {
   margin: 0;
 }
 
+.vg-type .nf-input::placeholder {
+  color: var(--vg-muted);
+  opacity: 1;
+}
+
 .vg-type .nf-btn {
   flex: 0 0 auto;
   width: auto;
@@ -3928,7 +3969,7 @@ body > .nf-viewer {
 .vg-hint {
   margin: 0;
   font: 13px/1.35 var(--font-family);
-  color: var(--text-secondary);
+  color: var(--vg-muted);
 }
 
 .vg-hint.is-error {
@@ -3956,7 +3997,7 @@ body > .nf-viewer {
 .vg-card li > button,
 .vg-card li > div {
   width: 100%;
-  min-height: 44px;
+  min-height: 40px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -3969,12 +4010,13 @@ body > .nf-viewer {
 }
 
 .vg-card li > button {
+  min-height: 44px;
   cursor: pointer;
 }
 
 .vg-card span {
   flex: 0 0 36%;
-  color: var(--text-secondary);
+  color: var(--vg-muted);
 }
 
 .vg-card b {
@@ -3991,7 +4033,7 @@ body > .nf-viewer {
   flex: 1 0 100%;
   font-weight: 400;
   font-size: 12px;
-  color: var(--text-secondary);
+  color: var(--vg-muted);
 }
 
 .vg-card svg {
@@ -4064,6 +4106,13 @@ body > .nf-viewer {
   background: transparent;
 }
 
+/* Пока помощник говорит, микрофон контурный: залитый значит «ваша очередь». */
+.vg.is-speaking .vg-mic {
+  background: transparent;
+  color: var(--text-color);
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+
 .vg-mic:disabled {
   opacity: 0.4;
   cursor: default;
@@ -4090,5 +4139,5 @@ body > .nf-viewer {
 @media (max-height: 700px) {
   .vg-ask { font-size: 20px; }
   .vg-mic { flex-basis: 56px; width: 56px; height: 56px; }
-  .vg-chips { max-height: 96px; }
+  .vg-chips { max-height: 184px; }
 }

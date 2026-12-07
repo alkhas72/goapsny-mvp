@@ -2250,6 +2250,29 @@
   background: #e8623a;
 }
 
+[data-skin='living'] .vg.is-speaking .vg-mic {
+  background: transparent;
+  color: var(--text-color);
+}
+
+/* Ночью лист и анкета одного тона: край листа держит светлая линия. */
+[data-skin='living'][data-mood='night'] .vg {
+  box-shadow: 0 -1px 0 rgba(255, 255, 255, 0.12), 0 -14px 30px rgba(0, 0, 0, 0.45);
+}
+
+/* Ночью «Отправить» уже лаймовая: вход в голосовой режим контурный, чтобы главная кнопка была одна. */
+[data-skin='living'][data-mood='night'] .nf-guide-start {
+  background: transparent;
+  color: var(--lime);
+  box-shadow: inset 0 0 0 1.5px var(--lime);
+}
+
+/* Ночью --go-final тёмный: «Верно» выделяется лаймом. */
+[data-skin='living'][data-mood='night'] .vg-chips button.is-yes {
+  border-color: var(--lime);
+  background: color-mix(in srgb, var(--lime) 16%, transparent);
+}
+
 [data-skin='living'] .vg-progress i {
   background: var(--ink);
 }

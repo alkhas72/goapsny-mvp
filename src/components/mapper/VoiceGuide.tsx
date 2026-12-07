@@ -121,6 +121,15 @@ const RAMP_SAY: Record<RampType, string> = {
   lift: 'подъёмник',
 };
 
+/** То же для строки «Пандус» в карточке. */
+const RAMP_ROW: Record<RampType, string> = {
+  none: 'нет',
+  permanent: 'постоянный',
+  portable_available: 'приставной, на месте',
+  portable_on_request: 'приставной, по просьбе',
+  lift: 'подъёмник',
+};
+
 const RAMP_CHIPS: [RampType, string][] = [
   ['none', 'Нет'],
   ['permanent', 'Постоянный'],
@@ -158,6 +167,34 @@ function stepsText(n: number): string {
   return `${n} ${word}`;
 }
 
+/** На экране «15 см», вслух «15 сантиметров»: синтез читает сокращение по буквам. */
+function aloud(text: string): string {
+  return text.replace(/(\d+)\s*см(?![а-яё])/giu, (_, digits: string) => {
+    const n = Number(digits);
+    const tens = n % 100;
+    const ones = n % 10;
+    const word =
+      tens >= 11 && tens <= 14 ? 'сантиметров' : ones === 1 ? 'сантиметр' : ones >= 2 && ones <= 4 ? 'сантиметра' : 'сантиметров';
+    return `${digits} ${word}`;
+  });
+}
+
+function wordsOf(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .split(/[^а-яa-z0-9]+/u)
+    .filter(Boolean);
+}
+
+/** Услышанное похоже на то, что мы сами только что сказали: три и более слова, почти все из нашей фразы. */
+function isEcho(heard: string, spoken: string): boolean {
+  const mine = new Set(wordsOf(spoken));
+  const theirs = wordsOf(heard);
+  if (theirs.length < 3) return false;
+  return theirs.filter((word) => mine.has(word)).length / theirs.length >= 0.85;
+}
+
 function capital(text: string): string {
   const clean = text.trim().replace(/[.!?,;:]+$/u, '');
   return clean ? clean[0].toUpperCase() + clean.slice(1) : '';
@@ -176,6 +213,13 @@ function applies(step: GuideStep, form: GuideForm): boolean {
     default:
       return true;
   }
+}
+
+/** После правки из карточки: вопрос, который стал нужен из-за нового ответа и ещё не задан. */
+function newlyNeeded(from: GuideStep, form: GuideForm): GuideStep | null {
+  if (from === 'steps' && (form.facts.steps ?? 0) > 0 && form.facts.stepHeightCm == null) return 'stepHeight';
+  if (from === 'toilet' && form.amenities.toilet === 'yes' && form.amenities.toiletAccessible === 'unknown') return 'toiletAccess';
+  return null;
 }
 
 function nextStep(from: GuideStep, form: GuideForm): GuideStep | null {
@@ -364,7 +408,12 @@ export function VoiceGuide({
   const attemptsRef = useRef(0);
   const historyRef = useRef<GuideStep[]>([]);
   // Куда вернуться после правки строки из карточки.
-  const returnRef = useRef<GuideStep | null>(null);
+  const returnRef = useRef<GuideStep[]>([]);
+  const deafRef = useRef(0);
+  const askRef = useRef<HTMLParagraphElement | null>(null);
+  useEffect(() => {
+    askRef.current?.focus({ preventScroll: true });
+  }, []);
   const mutedRef = useRef(false);
   const micOffRef = useRef(!voice.canHear);
   const plainRef = useRef(false);
@@ -399,9 +448,16 @@ export function VoiceGuide({
   const advance = (from: GuideStep, after: GuideForm, said = '') => {
     echoRef.current = said;
     setEcho(said);
-    const back = returnRef.current;
+    const back = returnRef.current[returnRef.current.length - 1];
     if (back && back !== from) {
-      returnRef.current = null;
+      // Правка открыла вопрос, которого раньше не было: сначала он, потом возврат к карточке.
+      const follow = newlyNeeded(from, after);
+      if (follow) {
+        setPlain(false);
+        jump(follow, from);
+        return;
+      }
+      returnRef.current.pop();
       setPlain(false);
       jump(back, from);
       return;
@@ -413,7 +469,7 @@ export function VoiceGuide({
 
   /** Вернуться к вопросу, чтобы исправить ответ; после него — обратно к карточке. */
   const edit = (field: GuideStep, from: GuideStep) => {
-    returnRef.current = from;
+    returnRef.current.push(from);
     echoRef.current = '';
     setEcho('');
     setPlain(true);
@@ -493,7 +549,7 @@ export function VoiceGuide({
       again('ask');
       return;
     }
-    returnRef.current = null;
+    returnRef.current = [];
     echoRef.current = '';
     setEcho('');
     setPlain(true);
@@ -514,7 +570,7 @@ export function VoiceGuide({
       // Без категории сервер карточку не примет: спрашиваем её и возвращаемся.
       echoRef.current = 'Осталось выбрать, что это за место.';
       setEcho(echoRef.current);
-      returnRef.current = 'final';
+      returnRef.current.push('final');
       setPlain(true);
       jump('category', 'final');
       return;
@@ -598,6 +654,8 @@ export function VoiceGuide({
         return answerSubtype(hit);
       }
       case 'name': {
+        // «Нет», «нет названия», «никак» — это отказ, а не название.
+        if ((yes === 'no' && said.trim().split(/\s+/).length <= 2) || /^никак/iu.test(said.trim())) return skip(step);
         const name = capital(said).slice(0, 80);
         if (!name) return misunderstood();
         return answerName(name);
@@ -636,8 +694,10 @@ export function VoiceGuide({
       case 'checkEntrance':
       case 'final': {
         if (correct(step, said)) return;
-        if (asked === 'which') return misunderstood();
-        if (yes === 'yes' || (command === 'skip' && step === 'checkEntrance')) {
+        // Согласие принимаем только короткое: длинная фраза могла быть эхом нашего голоса или чужим разговором.
+        const brief = said.trim().split(/\s+/).length <= 4;
+        if (asked === 'which' && yes !== 'yes') return misunderstood();
+        if ((yes === 'yes' && brief) || (/дальше|следующ/iu.test(said) && step === 'checkEntrance')) {
           if (step === 'final') return send();
           return advance(step, current, 'Вход записан.');
         }
@@ -680,9 +740,11 @@ export function VoiceGuide({
           ? 'Не разобрал. Повторите, пожалуйста.'
           : [echoRef.current, ask.say ?? ask.ask].filter(Boolean).join(' ');
     echoRef.current = '';
+    let spoken = '';
     if (mode !== 'listen' && !mutedRef.current && voice.canSpeak) {
       setPhase('speaking');
-      await voice.speak(words);
+      spoken = aloud(words);
+      await voice.speak(spoken);
       if (seq !== seqRef.current) return;
     }
     if (!ask.listen || micOffRef.current) {
@@ -691,15 +753,36 @@ export function VoiceGuide({
     }
     setPhase('listening');
     setHeard('');
-    const answer = await voice.listen((text) => {
-      if (seq === seqRef.current) setHeard(text);
-    });
+    const hear = () =>
+      voice.listen((text) => {
+        if (seq === seqRef.current) setHeard(text);
+      });
+    let answer = await hear();
     if (seq !== seqRef.current) return;
+    // Микрофон поймал хвост нашей же фразы: слушаем ещё раз, а не отвечаем сами себе.
+    if (answer.text && spoken && isEcho(answer.text, spoken)) {
+      setHeard('');
+      answer = await hear();
+      if (seq !== seqRef.current) return;
+      if (answer.text && isEcho(answer.text, spoken)) answer = { ...answer, text: null };
+    }
     if (answer.denied) {
       setMicOff(true);
       setPhase('idle');
-      setHint('Микрофон недоступен. Отвечайте нажатием.');
+      setHint('Микрофон недоступен. Проверьте разрешение микрофона и диктовку в настройках телефона. Пока отвечайте нажатием.');
       return;
+    }
+    // Браузер принял вызов, но слушать не начал (встроенные браузеры): после двух раз перестаём ждать.
+    if (answer.started === false && !answer.text) {
+      deafRef.current += 1;
+      if (deafRef.current >= 2) {
+        setMicOff(true);
+        setPhase('idle');
+        setHint('Здесь распознавание речи не работает. Отвечайте нажатием, вопросы остаются голосом.');
+        return;
+      }
+    } else if (answer.text) {
+      deafRef.current = 0;
     }
     if (!answer.text) {
       // Молчание согласием не считаем: ждём нажатия.
@@ -732,7 +815,7 @@ export function VoiceGuide({
 
   // Отправка не прошла: говорим об этом голосом, карточка остаётся.
   useEffect(() => {
-    if (sendError && !mutedRef.current) void voice.speak(`Не получилось отправить. ${sendError}`);
+    if (sendError && !mutedRef.current) void voice.speak(aloud(`Не получилось отправить. ${sendError}`));
   }, [sendError, voice]);
 
   // Лист закрыт: помощник замолкает и перестаёт слушать.
@@ -828,7 +911,7 @@ export function VoiceGuide({
       ? row('Высота ступени', facts.stepHeightCm != null ? `${facts.stepHeightCm} см` : 'не измерена', 'stepHeight')
       : null,
     row('Ширина двери', facts.doorWidthCm != null ? `${facts.doorWidthCm} см` : 'не измерена', 'door'),
-    row('Пандус', facts.ramp ? RAMP_SAY[facts.ramp] : 'не указан', 'ramp'),
+    row('Пандус', facts.ramp ? RAMP_ROW[facts.ramp] : 'не указан', 'ramp'),
     lightRow,
   ];
 
@@ -1004,7 +1087,7 @@ export function VoiceGuide({
   return (
     <section className={`vg is-${phase}${checkpoint ? ' is-check' : ''}`} aria-label="Помощник ведёт голосом">
       <div className="vg-head">
-        <span className="vg-state" role="status">
+        <span className="vg-state">
           <BrandMark size={16} />
           {stateLabel}
         </span>
@@ -1030,8 +1113,14 @@ export function VoiceGuide({
             <Check size={15} aria-hidden="true" /> {echo}
           </p>
         )}
-        <p className="vg-ask" aria-live="polite">
-          {which ? (shown === 'final' ? 'Что поправить? Нажмите строку или назовите её.' : 'Что поправить? Нажмите строку или назовите её.') : prompt.ask}
+        <p
+          className="vg-ask"
+          ref={askRef}
+          tabIndex={-1}
+          // Голос уже читает вопрос: экранный диктор повторяет его только если голос выключен.
+          aria-live={muted || !voice.canSpeak ? 'polite' : 'off'}
+        >
+          {which ? 'Что поправить? Нажмите строку или назовите её.' : prompt.ask}
         </p>
         {answers}
         {heard && <p className="vg-heard">«{heard}»</p>}
